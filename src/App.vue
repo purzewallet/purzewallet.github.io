@@ -320,6 +320,7 @@ const NETWORK_STORAGE_KEY = 'slim.network.v1';
 const SETTINGS_OPEN_STORAGE_KEY = 'slim.settingsOpen.v1';
 const SHOW_NOSTR_BACKUP_STORAGE_KEY = 'slim.showNostrBackup.v1';
 const SCAN_DETECT_ONLY_STORAGE_KEY = 'slim.scanDetectOnly.v1';
+const FONT_PREFERENCE_STORAGE_KEY = 'slim.fontPreference.v1';
 // Cauldron (Riften Labs) indexer: GET /price/<category>/current -> { price } in sats per SMALLEST
 // token unit, taken from the token's BCH liquidity pool. Mainnet only. Used to value tokens in USD.
 const CAULDRON_INDEXER_URL = 'https://indexer.riften.net/cauldron';
@@ -328,6 +329,7 @@ const TOKEN_PRICE_TTL_MS = 5 * 60 * 1000;
 // mainnet-js's TestNetWallet / TestNetHDWallet classes talk to.
 const CHIPNET_EXPLORER_BASE_URL = 'https://chipnet.imaginary.cash';
 const CHIPNET_FAUCET_URL = 'https://tbch.googol.cash/';
+const PURZE_DONATION_BCH_ADDRESS = 'bitcoincash:qzpqd03t44jxhurupha9s2px0pv0ztpgcgardzcfkm';
 
 type NetworkMode = 'mainnet' | 'chipnet';
 
@@ -382,11 +384,16 @@ const activeOverlayScreen = ref<OverlayScreen>('none');
 const receiveAddressType = ref<'bch' | 'token'>('bch');
 const receiveQrDataUrl = ref('');
 const isGeneratingReceiveQr = ref(false);
+const donationModalVisible = ref(false);
+const donationAddressType = ref<'bch' | 'token'>('bch');
+const donationQrDataUrl = ref('');
+const isGeneratingDonationQr = ref(false);
 const managerMode = ref<'none' | 'backup' | 'derivation'>('none');
 
 // --- Redesign state: screens, theme, dashboard QR, WalletConnect review ---
 const activeScreen = ref<AppScreen>('dashboard');
 const theme = ref<'dark' | 'light'>('dark');
+const fontPreference = ref<'manrope' | 'system'>('manrope');
 const derivationPanelOpen = ref(false);
 const dashboardQrType = ref<'bch' | 'token'>('bch');
 const dashboardQrDataUrl = ref('');
@@ -5775,11 +5782,25 @@ function onDarkModeToggle(event: Event) {
   applyTheme();
 }
 
+function setFontPreference(preference: 'manrope' | 'system') {
+  fontPreference.value = preference;
+  try {
+    localStorage.setItem(FONT_PREFERENCE_STORAGE_KEY, preference);
+  } catch {
+    status.value = 'Font choice applies for this session, but could not be saved in this browser';
+  }
+}
+
 function loadPersistedClientCaches() {
   try {
     theme.value = localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
   } catch {
     theme.value = 'dark';
+  }
+  try {
+    fontPreference.value = localStorage.getItem(FONT_PREFERENCE_STORAGE_KEY) === 'system' ? 'system' : 'manrope';
+  } catch {
+    fontPreference.value = 'manrope';
   }
   applyTheme();
 
@@ -6189,6 +6210,11 @@ function toTokenAwareAddress(address: string): string | null {
   return typeof encoded === 'string' ? null : encoded.address;
 }
 
+const donationTokenAddress = computed(() => toTokenAwareAddress(PURZE_DONATION_BCH_ADDRESS));
+const donationAddress = computed(() => donationAddressType.value === 'token'
+  ? donationTokenAddress.value
+  : PURZE_DONATION_BCH_ADDRESS);
+
 // The addresses a wallet presents to the outside world: Dashboard, Receive and WalletConnect.
 //
 // For HD wallets, getDepositAddress() without an index returns the *next available* address
@@ -6356,6 +6382,49 @@ async function renderReceiveQr() {
   } finally {
     isGeneratingReceiveQr.value = false;
   }
+}
+
+async function renderDonationQr() {
+  const address = donationAddress.value;
+  if (!address) {
+    donationQrDataUrl.value = '';
+    status.value = 'Could not derive the CashToken donation address';
+    return;
+  }
+
+  isGeneratingDonationQr.value = true;
+  try {
+    donationQrDataUrl.value = await generateQrDataUrl(address, 280);
+  } catch (error) {
+    status.value = error instanceof Error ? error.message : 'Failed to generate donation QR';
+    donationQrDataUrl.value = '';
+  } finally {
+    isGeneratingDonationQr.value = false;
+  }
+}
+
+async function copyDonationAddress() {
+  const address = donationAddress.value;
+  if (!address) {
+    status.value = 'Could not derive the CashToken donation address';
+    return;
+  }
+  await copyText(address, donationAddressType.value === 'token' ? 'CashToken donation address' : 'BCH donation address');
+}
+
+async function openDonationModal() {
+  donationAddressType.value = 'bch';
+  donationModalVisible.value = true;
+  await renderDonationQr();
+}
+
+async function selectDonationAddressType(type: 'bch' | 'token') {
+  donationAddressType.value = type;
+  await renderDonationQr();
+}
+
+function closeDonationModal() {
+  donationModalVisible.value = false;
 }
 
 async function openReceiveModal() {
@@ -8668,7 +8737,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="app-shell" :data-theme="theme" :data-mode="settingsMode">
+  <main class="app-shell" :data-theme="theme" :data-mode="settingsMode" :data-font="fontPreference">
     <!-- ===================================================================
          SCREEN 1 - DASHBOARD
          =================================================================== -->
@@ -8903,8 +8972,10 @@ onBeforeUnmount(() => {
       />
 
       <div v-if="tradingPaused" class="trading-paused-banner" role="status">
-        <span>⏸ Trading is paused</span>
-        <button type="button" class="mini-btn" @click="toggleTradingPaused"><FontAwesomeIcon :icon="['fas', 'play']" /> Resume</button>
+        <span><FontAwesomeIcon :icon="['fas', 'pause']" aria-hidden="true" /> Trading is paused</span>
+        <button type="button" class="mini-btn trading-toggle-btn" aria-label="Resume trading" title="Resume trading" @click="toggleTradingPaused">
+          <FontAwesomeIcon :icon="['fas', 'play']" aria-hidden="true" />
+        </button>
       </div>
 
       <!-- Assets -->
@@ -9124,10 +9195,16 @@ onBeforeUnmount(() => {
       </header>
 
       <div v-if="ordersOverviewRunningCount > 0 || tradingPaused" class="trading-paused-banner" :class="{ 'is-running': !tradingPaused }" role="status">
-        <span v-if="tradingPaused">⏸ Trading is paused. Nothing will trade.</span>
-        <span v-else>Pause all trading for safety. Orders and grids stay saved.</span>
-        <button type="button" class="mini-btn" @click="toggleTradingPaused">
-          <FontAwesomeIcon v-if="tradingPaused" :icon="['fas', 'play']" /> {{ tradingPaused ? 'Resume' : 'Pause all' }}
+        <span v-if="tradingPaused"><FontAwesomeIcon :icon="['fas', 'pause']" aria-hidden="true" /> Trading is paused. Nothing will trade.</span>
+        <span v-else>Pause trading; orders and grids stay saved.</span>
+        <button
+          type="button"
+          class="mini-btn trading-toggle-btn"
+          :aria-label="tradingPaused ? 'Resume trading' : 'Pause all trading'"
+          :title="tradingPaused ? 'Resume trading' : 'Pause all trading'"
+          @click="toggleTradingPaused"
+        >
+          <FontAwesomeIcon :icon="['fas', tradingPaused ? 'play' : 'pause']" aria-hidden="true" />
         </button>
       </div>
 
@@ -9507,6 +9584,15 @@ onBeforeUnmount(() => {
             <span class="sr-only">Dark mode</span>
           </label>
         </div>
+        <div class="setting-row is-static setting-row-stack">
+          <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'circle-info']" /></span>
+          <span class="setting-main"><span class="setting-title">Interface font</span></span>
+          <div class="seg seg-wide setting-seg" role="group" aria-label="Interface font">
+            <button type="button" class="seg-btn" :class="{ active: fontPreference === 'manrope' }" :aria-pressed="fontPreference === 'manrope'" @click="setFontPreference('manrope')">Manrope</button>
+            <button type="button" class="seg-btn" :class="{ active: fontPreference === 'system' }" :aria-pressed="fontPreference === 'system'" @click="setFontPreference('system')">System UI</button>
+          </div>
+          <p class="setting-sub setting-note">Addresses and transaction identifiers keep their monospaced font.</p>
+        </div>
       </section>
 
       <template v-if="isAdvancedMode">
@@ -9660,11 +9746,24 @@ onBeforeUnmount(() => {
           <span class="setting-main"><span class="setting-title">About Purze Wallet</span></span>
           <FontAwesomeIcon :icon="['fas', 'chevron-right']" class="setting-chevron" />
         </button>
-        <a class="setting-row" href="https://github.com/purze-wallet/purze-wallet" target="_blank" rel="noopener noreferrer">
+        <a class="setting-row" href="https://github.com/purzewallet/purzewallet.github.io" target="_blank" rel="noopener noreferrer">
           <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'cube']" /></span>
           <span class="setting-main"><span class="setting-title">Source code</span></span>
           <FontAwesomeIcon :icon="['fas', 'arrow-up-right-from-square']" class="setting-chevron" />
         </a>
+        <button
+          type="button"
+          class="setting-row"
+          aria-label="Open BCH and CashToken donation options"
+          @click="openDonationModal"
+        >
+          <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'coins']" /></span>
+          <span class="setting-main">
+            <span class="setting-title">Support Purze</span>
+            <span class="setting-sub">Help support continued development and maintenance.</span>
+          </span>
+          <FontAwesomeIcon :icon="['fas', 'chevron-right']" class="setting-chevron" aria-hidden="true" />
+        </button>
       </section>
 
       </template>
@@ -10746,6 +10845,46 @@ onBeforeUnmount(() => {
               </button>
             </li>
           </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Donate -->
+    <div v-if="donationModalVisible" class="sheet-overlay" @click.self="closeDonationModal">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Donate BCH or CashTokens">
+        <div class="sheet-head">
+          <div>
+            <h2 class="sheet-title">Support Purze</h2>
+            <p class="sheet-sub">If you enjoy using Purze, a donation helps me continue building and maintaining the app. Thank you for your support.</p>
+          </div>
+          <button type="button" class="sheet-close" aria-label="Close donation options" @click="closeDonationModal">
+            <FontAwesomeIcon :icon="['fas', 'xmark']" />
+          </button>
+        </div>
+        <div class="sheet-body receive-sheet">
+          <div class="seg seg-wide" role="group" aria-label="Donation address type">
+            <button type="button" class="seg-btn" :class="{ active: donationAddressType === 'bch' }" :aria-pressed="donationAddressType === 'bch'" @click="selectDonationAddressType('bch')">BCH address</button>
+            <button type="button" class="seg-btn" :class="{ active: donationAddressType === 'token' }" :aria-pressed="donationAddressType === 'token'" @click="selectDonationAddressType('token')">CashToken address</button>
+          </div>
+
+          <div class="qr-frame qr-frame-xl">
+            <p v-if="isGeneratingDonationQr" class="hint">Generating QR...</p>
+            <img v-else-if="donationQrDataUrl" :src="donationQrDataUrl" :alt="`${donationAddressType} donation QR`" />
+            <p v-else class="hint">QR unavailable</p>
+          </div>
+
+          <p v-if="!donationAddress" class="hint hint-warn" role="alert">Could not derive the CashToken donation address.</p>
+          <p class="mono receive-full-address">{{ donationAddress }}</p>
+          <button
+            type="button"
+            class="btn btn-primary btn-block"
+            :disabled="!donationAddress"
+            @click="copyDonationAddress"
+          >
+            <FontAwesomeIcon :icon="['fas', 'copy']" /> Copy {{ donationAddressType === 'token' ? 'CashToken' : 'BCH' }} address
+          </button>
+          <p v-if="isChipnet" class="hint hint-warn">This is a Mainnet donation address. Switch to Mainnet before sending.</p>
+          <p class="hint">Both addresses point to the same Purze donation wallet. Use the CashToken address when sending CashTokens.</p>
         </div>
       </div>
     </div>

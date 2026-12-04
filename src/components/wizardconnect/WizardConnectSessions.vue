@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { hostOf } from '../../lib/wizardconnect/uri';
+import type { ActivityEntry, WizardSession } from '../../stores/wizardconnectStore';
+
+const props = defineProps<{
+  sessions: WizardSession[];
+  activity: ActivityEntry[];
+  /** WizardConnect activity log is only offered while WizardConnect is the selected protocol. */
+  showActivityLog?: boolean;
+}>();
+const emit = defineEmits<{ (e: 'disconnect', id: string): void }>();
+const showActivity = ref(false);
+const canShowActivity = computed(() => props.showActivityLog !== false && props.activity.length > 0);
+const when = (ts: number) => new Date(ts).toLocaleString();
+</script>
+
+<template>
+  <div v-if="sessions.length > 0 || canShowActivity" class="wc-sessions">
+    <ul v-if="sessions.length > 0" class="session-list">
+      <li v-for="session in sessions" :key="`wiz-${session.id}`" class="session-row">
+        <span class="dapp-avatar" aria-hidden="true">
+          <img v-if="session.dappIcon" :src="session.dappIcon" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          <span v-else>{{ (session.dappName || '?').charAt(0).toUpperCase() }}</span>
+        </span>
+        <span class="session-main">
+          <span class="session-name">{{ session.dappName }} <span class="chip chip-accent" title="WizardConnect" aria-label="WizardConnect session">WZ</span></span>
+          <span class="session-host">{{ hostOf(session.dappUrl) || session.uriHost || 'Unknown origin' }} · {{ when(session.connectedAt) }}</span>
+          <span v-if="session.domainWarning" class="session-host is-mismatch">{{ session.domainWarning }}</span>
+          <span v-if="session.status === 'inactive'" class="session-host">Reconnects when {{ session.walletName }} is active</span>
+          <span v-if="session.error" class="session-host is-mismatch">{{ session.error }}</span>
+        </span>
+        <span class="status-pill" :class="session.status === 'connected' ? 'ok' : session.status === 'error' ? 'warn' : 'off'">
+          {{ session.status === 'connected' ? 'Live' : session.status === 'connecting' ? 'Connecting' : session.status === 'error' ? 'Error' : 'Idle' }}
+        </span>
+        <button type="button" class="mini-btn" :aria-label="`Disconnect ${session.dappName}`" title="Disconnect" @click="emit('disconnect', session.id)">
+          <FontAwesomeIcon :icon="['fas', 'xmark']" />
+        </button>
+      </li>
+    </ul>
+    <button v-if="canShowActivity" type="button" class="btn btn-ghost btn-block" @click="showActivity = !showActivity">
+      {{ showActivity ? 'Hide' : 'Show' }} WizardConnect activity
+    </button>
+    <ul v-if="showActivity && canShowActivity" class="scan-list">
+      <li v-for="(entry, i) in activity.slice(0, 15)" :key="`act-${i}-${entry.at}`" class="scan-item">
+        <div class="scan-item-line"><strong>{{ entry.dapp }}</strong> · {{ entry.kind }} · {{ when(entry.at) }}</div>
+        <div class="scan-item-line">{{ entry.detail }}<template v-if="entry.txid"> · <span class="mono">{{ entry.txid.slice(0, 16) }}...</span></template></div>
+      </li>
+    </ul>
+  </div>
+</template>

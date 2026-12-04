@@ -1,0 +1,48 @@
+{
+  "name": "purze-bch-wallet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:analyze": "vite build --mode analyze",
+    "preview": "vite preview",
+    "test:limit-orders": "tsx tests/limitOrders.selftest.ts",
+    "test:auto-grid": "tsx tests/autoSpotGrid.selftest.ts",
+    "test:swap": "tsx tests/swap.selftest.ts",
+    "test:format": "tsx tests/compactNumber.selftest.ts",
+    "test:nft": "tsx tests/nft.selftest.ts && tsx tests/nftSweep.selftest.ts",
+    "test:cauldron-token-list": "tsx tests/cauldronTokenList.selftest.ts",
+    "test:wizardconnect": "tsx tests/wizardconnect.selftest.ts"
+  },
+  "dependencies": {
+    "@bitauth/libauth": "3.1.0-next.8",
+    "@cashlab/cauldron": "1.0.3",
+    "@electrum-cash/network": "4.4.8",
+    "@electrum-cash/web-socket": "4.2.0",
+    "@fontsource-variable/manrope": "^5.1.0",
+    "@fontsource/jetbrains-mono": "^5.1.0",
+    "@fortawesome/fontawesome-svg-core": "^7.3.1",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
+    "@fortawesome/vue-fontawesome": "^3.3.3",
+    "@mainnet-cash/indexeddb-storage": "3.1.7",
+    "@reown/walletkit": "1.5.6",
+    "@walletconnect/core": "2.23.10",
+    "@wizardconnect/core": "0.2.5",
+    "@wizardconnect/wallet": "0.2.3",
+    "mainnet-js": "3.1.7",
+    "nostr-tools": "^2.10.0",
+    "qrcode": "^1.5.4",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@bch-wc2/interfaces": "^0.0.16",
+    "@types/node": "24.13.2",
+    "@vitejs/plugin-vue": "6.0.1",
+    "rollup-plugin-visualizer": "^5.14.0",
+    "tsx": "^4.19.0",
+    "typescript": "5.8.3",
+    "vite": "^6.4.6"
+  }
+}

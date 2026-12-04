@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Purze" />
+    <meta name="theme-color" content="#12081f" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Purze BCH Wallet</title>
+    <script>
+      // Apply the saved theme before first paint so there is no dark/light flash.
+      try {
+        var savedTheme = localStorage.getItem('slim.theme.v1');
+        var themeName = savedTheme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', themeName);
+        var themeMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeMeta) themeMeta.setAttribute('content', themeName === 'light' ? '#efe6ff' : '#12081f');
+      } catch (e) {}
+    </script>
+    <style>
+      html, body { margin: 0; min-height: 100%; background: #0a0a0f; }
+      html[data-theme='light'], html[data-theme='light'] body { background: #f7f3ff; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+    <script>
+      if ('serviceWorker' in navigator && location.protocol === 'https:') {
+        window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
+      }
+    </script>
+  </body>
+</html>

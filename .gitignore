@@ -1,0 +1,7 @@
+node_modules
+*.zip
+dist
+tests/*
+!tests/autoSpotGrid.selftest.ts
+!tests/limitOrders.selftest.ts
+package-lock.json

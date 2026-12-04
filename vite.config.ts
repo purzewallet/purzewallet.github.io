@@ -1,0 +1,30 @@
+import { defineConfig, type PluginOption } from 'vite';
+import vue from '@vitejs/plugin-vue';
+import { readFileSync } from 'node:fs';
+
+// Single source of truth for the version shown in the app: package.json.
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as { version: string };
+
+export default defineConfig(async ({ mode }) => {
+  // `npm run build:analyze` writes dist/stats.html: a treemap of what is in each chunk.
+  const analyze: PluginOption[] = [];
+  if (mode === 'analyze') {
+    const { visualizer } = await import('rollup-plugin-visualizer');
+    analyze.push(visualizer({ filename: 'dist/stats.html', gzipSize: true, brotliSize: true, template: 'treemap' }));
+  }
+
+  return {
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+    },
+    plugins: [vue(), ...analyze],
+    optimizeDeps: {
+      esbuildOptions: {
+        target: 'esnext',
+      },
+    },
+    build: {
+      target: 'esnext',
+    },
+  };
+});

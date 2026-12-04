@@ -1516,6 +1516,12 @@
   padding: 4px 14px 10px;
 }
 
+.wc-section-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
 /* Only line up under the text of the Cauldron row above (which has an icon) when that row is shown. */
 .wc-address-block.has-icon-row {
   padding-left: 50px;
@@ -1570,6 +1576,51 @@
   display: grid;
   gap: 6px;
   padding: 0 14px 12px;
+}
+
+.wc-pair-walletconnect {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.wc-connect-section {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.wc-connect-instruction {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.wc-connect-instruction > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.wc-approval-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.wc-approval-note > svg {
+  flex: 0 0 auto;
+  color: var(--accent-text);
 }
 
 .field-label {
@@ -2146,7 +2197,7 @@
 }
 
 .limit-order-side-btn {
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   background: var(--field-bg);
@@ -2696,12 +2747,25 @@
   text-align: center;
 }
 
-.notif-item {
+.notif-filter .notif-filter-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 82px;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.sheet .notif-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 10px;
+  min-height: 76px;
+  padding: 10px 12px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -2716,9 +2780,9 @@
 }
 
 .notif-avatar {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -2729,18 +2793,46 @@
 
 .notif-content {
   display: grid;
-  flex: 1;
-  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 4px;
+}
+
+.notif-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.notif-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .notif-message {
-  font-size: 13.5px;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .notif-meta {
-  font-size: 11.5px;
+  flex: 0 0 auto;
   color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .notif-dot {
@@ -2750,6 +2842,11 @@
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 8px var(--accent);
+}
+
+.notif-dot.is-read {
+  background: transparent;
+  box-shadow: none;
 }
 
 .explorer-frame {
@@ -2927,7 +3024,7 @@
 
 /* ---- Cauldron dashboard tab ---- */
 .dash-tabs {
-  margin: 4px 0 10px;
+  margin: 0;
 }
 
 .cauldron-tab-btn {
@@ -3254,7 +3351,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 8px 0;
+  margin: 0;
   padding: 6px 12px;
   border-radius: 999px;
   background: var(--success-bg);

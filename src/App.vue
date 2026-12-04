@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { BaseWallet, Config, DefaultProvider, HDWallet, NetworkType, TestNetHDWallet, TestNetWallet, TokenSendRequest, UnitEnum, Wallet, convert } from 'mainnet-js';
+import { BaseWallet, Config, DefaultProvider, HDWallet, NetworkType, TestNetHDWallet, TestNetWallet, TokenMintRequest, TokenSendRequest, UnitEnum, Wallet, convert } from 'mainnet-js';
 import { IndexedDBProvider } from '@mainnet-cash/indexeddb-storage';
 import type { IWalletKit, WalletKitTypes } from '@reown/walletkit';
-import { base58AddressToLockingBytecode, binToHex, cashAddressToLockingBytecode, encodeLockingBytecodeP2pkh, lockingBytecodeToCashAddress, secp256k1, sha256 } from '@bitauth/libauth';
+import { base58AddressToLockingBytecode, binToHex, cashAddressToLockingBytecode, decodeTransaction, encodeLockingBytecodeP2pkh, hexToBin, lockingBytecodeToCashAddress, secp256k1, sha256 } from '@bitauth/libauth';
 import type { WcSignMessageRequest, WcSignTransactionRequest } from '@bch-wc2/interfaces';
 import { buildOwnAccountIndexScanCandidates, DERIVATION_PATHS, DERIVATION_SCAN_CANDIDATES, type DerivationPathType, OWN_ACCOUNT_INDEX_GAP_LIMIT, parseDerivationPath, resolveDerivationPaths } from './lib/derivation';
 import UiSelect from './components/UiSelect.vue';
@@ -87,7 +87,6 @@ type TokenSummary = {
   symbol?: string;
   iconUri?: string;
   fungibleAmount: bigint;
-  nftCount: number;
 };
 
 type TokenMetadata = {
@@ -179,7 +178,7 @@ type PendingWcConnectionProposal = {
   appIcon?: string;
 };
 
-type NotificationSettingKey = 'sendFunds' | 'receiveFunds' | 'walletConnectApproval';
+type NotificationSettingKey = 'sendFunds' | 'receiveFunds' | 'walletConnectApproval' | 'tradingActivity';
 
 type NotificationItem = {
   id: string;
@@ -236,7 +235,6 @@ type AssetItem = {
   cauldronPriceText: string;
   amountText: string;
   canSend: boolean;
-  nftCount?: number;
   category?: string;
   decimals?: number;
   fungibleAmount?: bigint;
@@ -245,7 +243,7 @@ type AssetItem = {
 // The wallet has three main screens (Dashboard, Token Detail, Settings). Everything
 // else - send, receive, wallet list, etc. - is a bottom sheet layered on top of them.
 type AppScreen = 'dashboard' | 'token' | 'orders' | 'settings';
-type OverlayScreen = 'none' | 'wallet-list' | 'token-list' | 'send-asset' | 'swap' | 'limit-order' | 'orders-picker' | 'manage-wallet' | 'create-import' | 'about' | 'receive' | 'notifications' | 'allocation-chart' | 'activity';
+type OverlayScreen = 'none' | 'wallet-list' | 'token-list' | 'send-asset' | 'mint-nft' | 'swap' | 'limit-order' | 'orders-picker' | 'manage-wallet' | 'create-import' | 'about' | 'receive' | 'notifications' | 'allocation-chart' | 'activity';
 
 type WcSessionView = {
   topic: string;
@@ -320,6 +318,7 @@ const NETWORK_STORAGE_KEY = 'slim.network.v1';
 const SETTINGS_OPEN_STORAGE_KEY = 'slim.settingsOpen.v1';
 const SHOW_NOSTR_BACKUP_STORAGE_KEY = 'slim.showNostrBackup.v1';
 const SCAN_DETECT_ONLY_STORAGE_KEY = 'slim.scanDetectOnly.v1';
+const NFT_MINTING_STORAGE_KEY = 'slim.nftMintingEnabled.v1';
 const FONT_PREFERENCE_STORAGE_KEY = 'slim.fontPreference.v1';
 // Cauldron (Riften Labs) indexer: GET /price/<category>/current -> { price } in sats per SMALLEST
 // token unit, taken from the token's BCH liquidity pool. Mainnet only. Used to value tokens in USD.
@@ -344,6 +343,7 @@ const toastVisible = ref(false);
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 const wallets = ref<ManagedWallet[]>([]);
 const walletBalances = ref<Record<string, WalletBalanceEntry>>({});
+const walletNfts = ref<Record<string, boolean>>({});
 const activeWalletName = ref('');
 const activeWalletType = ref<WalletKind>('single');
 const activeWallet = ref<ActiveWallet | null>(null);
@@ -496,6 +496,17 @@ const sendBchAmount = ref('');
 const sendUsdAmount = ref('');
 const sendTokenCategory = ref('');
 const sendTokenAmount = ref('');
+const selectedSendNft = ref<{ holding: NftHolding; name: string } | null>(null);
+const selectedMintNft = ref<NftHolding | null>(null);
+const mintNftCommitment = ref('');
+const mintNftCommitmentByteLength = computed(() => new TextEncoder().encode(mintNftCommitment.value).length);
+const mintNftReview = ref<{ feeSats: bigint; commitmentHex: string } | null>(null);
+const isPreparingMintNft = ref(false);
+const mintNftError = ref('');
+watch(mintNftCommitment, () => {
+  mintNftReview.value = null;
+  mintNftError.value = '';
+});
 const sendDestinationMode = ref<'external' | 'wallet'>('external');
 const sendToWalletName = ref('');
 const isResolvingWalletAddress = ref(false);
@@ -596,6 +607,7 @@ const notificationSettings = ref<Record<NotificationSettingKey, boolean>>({
   sendFunds: true,
   receiveFunds: true,
   walletConnectApproval: true,
+  tradingActivity: true,
 });
 const notificationEvents = ref<NotificationEventItem[]>([]);
 const previousBchBalance = ref<bigint | null>(null);
@@ -709,6 +721,7 @@ function readSettingsOpen(): Record<string, boolean> {
 // Long Settings sections are collapsed by default; what the person opens is remembered.
 const settingsOpen = ref<Record<string, boolean>>(readSettingsOpen());
 const showNostrBackup = ref(false);
+const enableNftMinting = ref(false);
 // Derivation scans also look at "detect-only" paths (identity/paycode keys and later address indices).
 // Those are extra network lookups, so people on mobile data can switch them off in Settings.
 const scanDetectOnly = ref(false);
@@ -763,6 +776,16 @@ function onNostrBackupToggle(event: Event) {
     localStorage.setItem(SHOW_NOSTR_BACKUP_STORAGE_KEY, String(enabled));
   } catch {
     // Preference just won't persist.
+  }
+}
+
+function onNftMintingToggle(event: Event) {
+  const enabled = (event.target as HTMLInputElement).checked;
+  try {
+    localStorage.setItem(NFT_MINTING_STORAGE_KEY, String(enabled));
+    enableNftMinting.value = enabled;
+  } catch {
+    status.value = 'Could not save the NFT minting preference in this browser';
   }
 }
 
@@ -944,7 +967,6 @@ function toTokenAssetItem(token: TokenSummary): AssetItem {
     cauldronPriceText: '--',
     amountText: formatTokenAmount(token.fungibleAmount, token.decimals),
     canSend: token.fungibleAmount > 0n,
-    nftCount: token.nftCount,
     category: token.category,
     decimals: token.decimals,
     fungibleAmount: token.fungibleAmount,
@@ -953,8 +975,10 @@ function toTokenAssetItem(token: TokenSummary): AssetItem {
 
 const visibleTokenList = computed(() => sortTokensForDisplay(tokenList.value.filter((token) => !isTokenCategoryHidden(token.category))));
 const hiddenTokenList = computed(() => sortTokensForDisplay(tokenList.value.filter((token) => isTokenCategoryHidden(token.category))));
-const hiddenTokenCount = computed(() => hiddenTokenList.value.length);
-const hiddenAssetItems = computed<AssetItem[]>(() => hiddenTokenList.value.map((token) => toTokenAssetItem(token)));
+const hiddenAssetItems = computed<AssetItem[]>(() => hiddenTokenList.value
+  .filter((token) => token.fungibleAmount > 0n)
+  .map((token) => toTokenAssetItem(token)));
+const hiddenTokenCount = computed(() => hiddenAssetItems.value.length);
 const sendableTokens = computed(() => visibleTokenList.value.filter((token) => token.fungibleAmount > 0n));
 const selectedSendToken = computed(() => sendableTokens.value.find((token) => token.category === sendTokenCategory.value) ?? null);
 const externalSendAddressResolution = computed<DestinationResolution>(() => {
@@ -978,7 +1002,9 @@ const assetItems = computed<AssetItem[]>(() => {
     canSend: bchBalance.value > 0n,
   };
 
-  const tokenAssets = visibleTokenList.value.map((token) => toTokenAssetItem(token));
+  const tokenAssets = visibleTokenList.value
+    .filter((token) => token.fungibleAmount > 0n)
+    .map((token) => toTokenAssetItem(token));
 
   return [bchAsset, ...tokenAssets];
 });
@@ -1135,6 +1161,7 @@ const hasActiveWcSessions = computed(() => Object.keys(wcSessions.value).length 
 const wcSessionEntries = computed(() => Object.entries(wcSessions.value));
 const wcSessionCount = computed(() => wcSessionEntries.value.length);
 const activeSendAssetLabel = computed(() => {
+  if (selectedSendNft.value) return selectedSendNft.value.name || 'NFT';
   if (sendMode.value === 'bch') return `Bitcoin Cash (${bchTicker.value})`;
   const token = selectedSendToken.value;
   if (!token) return 'CashToken';
@@ -1178,6 +1205,7 @@ const allNotificationItems: NotificationItem[] = [
   { id: 'send-funds', label: 'Send funds', icon: 'paper-plane', settingKey: 'sendFunds' },
   { id: 'receive-funds', label: 'Receive funds', icon: 'wallet', settingKey: 'receiveFunds' },
   { id: 'wallet-connect-approval', label: 'Wallet connect approval', icon: 'link', settingKey: 'walletConnectApproval' },
+  { id: 'trading-activity', label: 'Limit orders & grid trades', icon: 'chart-line', settingKey: 'tradingActivity' },
 ];
 const hasEnabledNotificationTypes = computed(() => Object.values(notificationSettings.value).some(Boolean));
 const notificationItems = computed(() => notificationEvents.value.filter((item) => notificationSettings.value[item.type] && !item.read));
@@ -2389,7 +2417,6 @@ function ordersPickerAssetItem(token: CauldronListedToken, decimals?: number): A
     cauldronPriceText: '--',
     amountText: formatTokenAmount(0n, resolvedDecimals),
     canSend: false,
-    nftCount: 0,
     category: token.category,
     decimals: resolvedDecimals,
     fungibleAmount: 0n,
@@ -4320,6 +4347,12 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
       message,
       updatedAt: Date.now(),
     };
+    const tradedTokenAmountRaw = tradeSide === 'buy' ? demandRaw : supplySats;
+    const tradedBchAmountSats = tradeSide === 'buy' ? supplySats : demandRaw;
+    pushNotification(
+      'tradingActivity',
+      `Auto Spot Grid ${grid.displayName}: ${tradeSide === 'buy' ? 'Bought' : 'Sold'} ${formatTokenAmount(tradedTokenAmountRaw, grid.decimals)} ${grid.symbol || grid.displayName} for ${formatBchFromSats(tradedBchAmountSats)} BCH (${grid.walletName}).`,
+    );
     if (!updateAutoSpotGrid(grid.id, nextGrid)) {
       status.value = 'A grid transaction was broadcast, but its latest state could not be saved. Check wallet activity before resuming.';
     } else {
@@ -4350,6 +4383,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
         transactionIds: [...currentGrid.transactionIds, ...partialTransactionIds],
         message: `${message}. Inspect wallet activity; this grid will not retry automatically.`,
       });
+      pushNotification('tradingActivity', `Auto Spot Grid ${grid.displayName} needs attention: a partial transaction was broadcast. Inspect wallet activity (${grid.walletName}).`);
       status.value = `Auto Spot Grid needs attention for ${grid.displayName}`;
     } else if (executionModule && error instanceof executionModule.CauldronPoolFeedError) {
       const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid.id) ?? grid;
@@ -4655,6 +4689,12 @@ async function checkWalletOrdersAndGrids(
             ? `; bought ${formatTokenAmount(BigInt(result.demandRaw), order.decimals)} of the requested ${order.amountText} (closest one-satoshi step)`
             : ''),
       });
+      const tokenAmount = order.side === 'buy' ? BigInt(result.demandRaw) : BigInt(result.supplyRaw);
+      const bchAmount = order.side === 'buy' ? BigInt(result.supplyRaw) : BigInt(result.demandRaw);
+      pushNotification(
+        'tradingActivity',
+        `Limit order filled: ${order.side === 'buy' ? 'Bought' : 'Sold'} ${formatTokenAmount(tokenAmount, order.decimals)} ${order.symbol ?? order.displayName} for ${formatBchFromSats(bchAmount)} BCH (${walletName}).`,
+      );
       status.value = `Limit order filled for ${order.displayName}`;
       scheduleLimitOrderRecheck();
       return true;
@@ -4665,6 +4705,9 @@ async function checkWalletOrdersAndGrids(
           transactionIds: error.transactionIds,
           message: `${error.message}. Inspect wallet activity; this order will not retry automatically.`,
         });
+        if (error.transactionIds.length > 0) {
+          pushNotification('tradingActivity', `Limit order for ${order.displayName} needs attention: a partial transaction was broadcast. Inspect wallet activity (${walletName}).`);
+        }
         status.value = `Limit order broadcast needs attention for ${order.displayName}`;
       } else if (executionModule && error instanceof executionModule.CauldronPoolFeedError) {
         updateLimitOrder(order.id, { status: 'active', message: `${error.message}; retrying` });
@@ -4724,6 +4767,7 @@ function openAddressInExplorer(address: string) {
 
 function openSendAssetModalForBch() {
   isBurningToken.value = false;
+  selectedSendNft.value = null;
   sendMode.value = 'bch';
   sendModalTabView.value = 'send';
   sendTokenCategory.value = '';
@@ -4741,6 +4785,7 @@ function openSendAssetModalForBch() {
 
 function openSendAssetModalForToken(category: string) {
   isBurningToken.value = false;
+  selectedSendNft.value = null;
   sendMode.value = 'token';
   sendModalTabView.value = 'send';
   sendTokenCategory.value = category;
@@ -4754,6 +4799,50 @@ function openSendAssetModalForToken(category: string) {
   tokenSendHistoryError.value = '';
   activeOverlayScreen.value = 'send-asset';
   void loadTokenSendHistory();
+}
+
+function openSendNftModal(holding: NftHolding, name: string) {
+  if (!activeWallet.value) {
+    status.value = 'No active wallet selected';
+    return;
+  }
+  resetSendForm();
+  isBurningToken.value = false;
+  sendMode.value = 'token';
+  sendModalTabView.value = 'send';
+  sendTokenCategory.value = holding.category;
+  selectedSendNft.value = { holding, name };
+  activeOverlayScreen.value = 'send-asset';
+}
+
+function openMintNftModal(holding: NftHolding) {
+  if (!enableNftMinting.value) {
+    status.value = 'NFT minting is disabled in App settings';
+    return;
+  }
+  if (!activeWallet.value) {
+    status.value = 'No active wallet selected';
+    return;
+  }
+  if (holding.capability !== 'minting') {
+    status.value = 'Only a minting NFT can create new NFTs';
+    return;
+  }
+  selectedMintNft.value = holding;
+  mintNftCommitment.value = '';
+  mintNftReview.value = null;
+  mintNftError.value = '';
+  activeOverlayScreen.value = 'mint-nft';
+}
+
+function closeMintNftModal() {
+  if (activeOverlayScreen.value === 'mint-nft') {
+    activeOverlayScreen.value = 'none';
+  }
+  selectedMintNft.value = null;
+  mintNftCommitment.value = '';
+  mintNftReview.value = null;
+  mintNftError.value = '';
 }
 
 function openBurnTokenModal(asset: AssetItem) {
@@ -4788,6 +4877,7 @@ function closeSendAssetModal() {
   if (activeOverlayScreen.value === 'send-asset') {
     activeOverlayScreen.value = 'none';
   }
+  selectedSendNft.value = null;
 }
 
 const TEXT_FIELD_SELECTOR = 'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]), textarea';
@@ -4947,6 +5037,7 @@ function onSendUsdAmountInput(event: Event) {
 
 function resetSendForm() {
   isBurningToken.value = false;
+  selectedSendNft.value = null;
   sendToAddress.value = '';
   sendBchAmount.value = '';
   sendUsdAmount.value = '';
@@ -5101,18 +5192,20 @@ async function sendBch() {
 }
 
 async function sendCashToken() {
-  if (!activeWallet.value) {
+  const wallet = activeWallet.value;
+  if (!wallet) {
     status.value = 'No active wallet selected';
     return;
   }
 
-  const isMainnet = activeWallet.value.network === NetworkType.Mainnet;
+  const isMainnet = wallet.network === NetworkType.Mainnet;
   const destination = sendDestinationMode.value === 'external'
     ? resolveDestinationAddress(sendToAddress.value, isMainnet, true)
     : { address: sendToAddress.value.trim(), isLegacy: false, error: null };
   const category = sendTokenCategory.value;
   const selectedToken = sendableTokens.value.find((token) => token.category === category);
-  const amount = parseTokenAmount(sendTokenAmount.value, selectedToken?.decimals ?? 0);
+  const nftSelection = selectedSendNft.value;
+  const amount = nftSelection ? null : parseTokenAmount(sendTokenAmount.value, selectedToken?.decimals ?? 0);
   if (destination.error) {
     status.value = destination.error;
     return;
@@ -5126,6 +5219,45 @@ async function sendCashToken() {
     status.value = 'Select a token category';
     return;
   }
+
+  if (nftSelection) {
+    if (nftSelection.holding.category !== category) {
+      status.value = 'The selected NFT does not match the token category';
+      return;
+    }
+
+    isSendingFunds.value = true;
+    try {
+      const currentHolding = nftHoldingsFromUtxos(await wallet.getUtxos())
+        .find((holding) => holding.id === nftSelection.holding.id);
+      if (!currentHolding) {
+        status.value = 'This NFT is no longer available in this wallet. Refresh Collectibles and try again.';
+        return;
+      }
+
+      const spec = nftSendSpec(currentHolding);
+      const { txId } = await wallet.send([
+        new TokenSendRequest({
+          cashaddr,
+          category: spec.category,
+          amount: spec.amount,
+          nft: spec.nft,
+        } as ConstructorParameters<typeof TokenSendRequest>[0]),
+      ]);
+      const destinationSuffix = sendDestinationMode.value === 'wallet' && sendToWalletName.value ? ` to ${sendToWalletName.value}` : '';
+      status.value = txId ? `NFT sent${destinationSuffix}. TxId: ${txId}` : `NFT sent${destinationSuffix}`;
+      pushNotification('sendFunds', `You sent ${nftSelection.name}${destinationSuffix}.`);
+      resetSendForm();
+      closeSendAssetModal();
+      await refreshBalancesAndTokens();
+    } catch (error) {
+      status.value = error instanceof Error ? error.message : 'Failed to send NFT';
+    } finally {
+      isSendingFunds.value = false;
+    }
+    return;
+  }
+
   if (amount === null || amount <= 0n) {
     status.value = `Enter a valid token amount (max ${selectedToken?.decimals ?? 0} decimals)`;
     return;
@@ -5138,7 +5270,7 @@ async function sendCashToken() {
 
   isSendingFunds.value = true;
   try {
-    const { txId } = await activeWallet.value.send([
+    const { txId } = await wallet.send([
       new TokenSendRequest({
         cashaddr,
         category,
@@ -5155,6 +5287,156 @@ async function sendCashToken() {
     await refreshBalancesAndTokens();
   } catch (error) {
     status.value = error instanceof Error ? error.message : 'Failed to send CashToken';
+  } finally {
+    isSendingFunds.value = false;
+  }
+}
+
+async function buildMintNftDraft(
+  wallet: ActiveWallet,
+  selection: NftHolding,
+  commitmentHex: string,
+) {
+  const utxos = await wallet.getUtxos();
+  const currentHolding = nftHoldingsFromUtxos(utxos)
+    .find((holding) => holding.id === selection.id);
+  if (!currentHolding || currentHolding.capability !== 'minting') {
+    throw new Error('This minting NFT is no longer available. Refresh Collectibles and try again.');
+  }
+
+  const { unsignedTransaction, sourceOutputs } = await wallet.tokenMint(
+    selection.category,
+    new TokenMintRequest({
+      cashaddr: tokenWalletAddress.value,
+      value: 1000n,
+      nft: { capability: 'none', commitment: commitmentHex },
+    }),
+    false,
+    { buildUnsigned: true, utxoIds: utxos },
+  );
+  if (!unsignedTransaction || !sourceOutputs?.length) {
+    throw new Error('Could not prepare the mint transaction for review');
+  }
+  const transaction = decodeTransaction(hexToBin(unsignedTransaction));
+  if (typeof transaction === 'string') {
+    throw new Error(`Could not decode the mint transaction: ${transaction}`);
+  }
+  const inputSats = sourceOutputs.reduce((sum, output) => sum + output.valueSatoshis, 0n);
+  const outputSats = transaction.outputs.reduce((sum, output) => sum + output.valueSatoshis, 0n);
+  const feeSats = inputSats - outputSats;
+  if (feeSats < 0n) {
+    throw new Error('The mint transaction outputs exceed its available BCH');
+  }
+  return { feeSats, utxos };
+}
+
+async function prepareMintNft() {
+  if (isPreparingMintNft.value || isSendingFunds.value) return;
+  if (!enableNftMinting.value) {
+    mintNftError.value = 'NFT minting is disabled in App settings';
+    return;
+  }
+  const wallet = activeWallet.value;
+  const selection = selectedMintNft.value;
+  if (!wallet || !selection) {
+    mintNftError.value = 'Select a minting NFT first';
+    return;
+  }
+  if (selection.capability !== 'minting') {
+    mintNftError.value = 'Only a minting NFT can create new NFTs';
+    return;
+  }
+  if (!/^[0-9a-f]{64}$/i.test(selection.category)) {
+    mintNftError.value = 'The NFT has an invalid collection ID';
+    return;
+  }
+  if (mintNftCommitmentByteLength.value > 40) {
+    mintNftError.value = 'NFT commitments are limited to 40 UTF-8 bytes';
+    return;
+  }
+  if (!tokenWalletAddress.value) {
+    mintNftError.value = 'Could not derive the wallet CashToken address';
+    return;
+  }
+
+  isPreparingMintNft.value = true;
+  mintNftError.value = '';
+  try {
+    const commitmentHex = binToHex(new TextEncoder().encode(mintNftCommitment.value));
+    const draft = await buildMintNftDraft(wallet, selection, commitmentHex);
+    mintNftReview.value = { feeSats: draft.feeSats, commitmentHex };
+  } catch (error) {
+    mintNftError.value = error instanceof Error ? error.message : 'Could not prepare the mint transaction';
+  } finally {
+    isPreparingMintNft.value = false;
+  }
+}
+
+async function mintSelectedNft() {
+  if (isSendingFunds.value || isPreparingMintNft.value) return;
+  if (!enableNftMinting.value) {
+    mintNftError.value = 'NFT minting is disabled in App settings';
+    return;
+  }
+  if (!mintNftReview.value) {
+    await prepareMintNft();
+    return;
+  }
+
+  const wallet = activeWallet.value;
+  const selection = selectedMintNft.value;
+  if (!wallet || !selection) {
+    mintNftError.value = 'Select a minting NFT first';
+    return;
+  }
+  if (mintNftCommitmentByteLength.value > 40) {
+    mintNftError.value = 'NFT commitments are limited to 40 UTF-8 bytes';
+    return;
+  }
+  const commitmentHex = binToHex(new TextEncoder().encode(mintNftCommitment.value));
+  if (commitmentHex !== mintNftReview.value.commitmentHex) {
+    mintNftReview.value = null;
+    mintNftError.value = 'The commitment changed. Review the transaction again.';
+    return;
+  }
+
+  isSendingFunds.value = true;
+  mintNftError.value = '';
+  let successMessage = '';
+  try {
+    const draft = await buildMintNftDraft(wallet, selection, commitmentHex);
+    if (draft.feeSats !== mintNftReview.value.feeSats) {
+      mintNftReview.value = { feeSats: draft.feeSats, commitmentHex };
+      mintNftError.value = 'Wallet inputs changed. Review the updated fee and confirm again.';
+      return;
+    }
+
+    const { txId } = await wallet.tokenMint(
+        selection.category,
+      new TokenMintRequest({
+        cashaddr: tokenWalletAddress.value,
+        value: 1000n,
+        nft: { capability: 'none', commitment: commitmentHex },
+      }),
+      false,
+      { utxoIds: draft.utxos },
+    );
+    const collectionId = selection.category;
+    successMessage = txId
+      ? `Minted one immutable NFT in ${collectionId.slice(0, 8)}…${collectionId.slice(-6)}. TxId: ${txId}`
+      : `Minted one immutable NFT in ${collectionId.slice(0, 8)}…${collectionId.slice(-6)}`;
+    status.value = successMessage;
+    pushNotification('sendFunds', `You minted an immutable NFT in collection ${collectionId.slice(0, 8)}…${collectionId.slice(-6)}.`);
+    closeMintNftModal();
+
+    try {
+      await refreshBalancesAndTokens();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      status.value = `${successMessage}. Wallet refresh failed: ${detail}`;
+    }
+  } catch (error) {
+    mintNftError.value = error instanceof Error ? error.message : 'Failed to mint NFT';
   } finally {
     isSendingFunds.value = false;
   }
@@ -5882,6 +6164,7 @@ function loadPersistedClientCaches() {
         sendFunds: parsed.sendFunds !== false,
         receiveFunds: parsed.receiveFunds !== false,
         walletConnectApproval: parsed.walletConnectApproval !== false,
+        tradingActivity: parsed.tradingActivity !== false,
       };
     }
   } catch {
@@ -5889,6 +6172,7 @@ function loadPersistedClientCaches() {
       sendFunds: true,
       receiveFunds: true,
       walletConnectApproval: true,
+      tradingActivity: true,
     };
   }
 
@@ -5901,7 +6185,7 @@ function loadPersistedClientCaches() {
           .filter((eventItem) =>
             eventItem &&
             typeof eventItem.id === 'string' &&
-            (eventItem.type === 'sendFunds' || eventItem.type === 'receiveFunds' || eventItem.type === 'walletConnectApproval') &&
+            (eventItem.type === 'sendFunds' || eventItem.type === 'receiveFunds' || eventItem.type === 'walletConnectApproval' || eventItem.type === 'tradingActivity') &&
             typeof eventItem.label === 'string' &&
             typeof eventItem.message === 'string' &&
             typeof eventItem.icon === 'string' &&
@@ -6047,6 +6331,10 @@ async function loadWalletBalanceEntry(walletName: string) {
       ...walletBalances.value,
       [walletName]: { sats: bchBalance.value, loading: false },
     };
+    walletNfts.value = {
+      ...walletNfts.value,
+      [walletName]: nftHoldings.value.length > 0,
+    };
     return;
   }
 
@@ -6063,6 +6351,10 @@ async function loadWalletBalanceEntry(walletName: string) {
       ...walletBalances.value,
       [walletName]: { sats, loading: false },
     };
+    walletNfts.value = {
+      ...walletNfts.value,
+      [walletName]: nftHoldingsFromUtxos(utxos).length > 0,
+    };
   } catch (error) {
     walletBalances.value = {
       ...walletBalances.value,
@@ -6073,6 +6365,10 @@ async function loadWalletBalanceEntry(walletName: string) {
       },
     };
   }
+}
+
+function walletHasNfts(name: string): boolean {
+  return walletNfts.value[name] === true;
 }
 
 async function refreshAllWalletBalances() {
@@ -7447,13 +7743,9 @@ async function refreshBalancesAndTokens() {
       displayName: fallbackTokenName(category),
       decimals: 0,
       fungibleAmount: 0n,
-      nftCount: 0,
     };
     if (utxo.token?.amount) {
       existing.fungibleAmount += utxo.token.amount;
-    }
-    if (utxo.token?.nft) {
-      existing.nftCount += 1;
     }
     tokenMap.set(category, existing);
   }
@@ -8392,9 +8684,10 @@ function applySettingsMode() {
   }
   scanDetectOnly.value = simple ? false : readBoolPref(SCAN_DETECT_ONLY_STORAGE_KEY, false);
   showNostrBackup.value = simple ? false : readBoolPref(SHOW_NOSTR_BACKUP_STORAGE_KEY, false);
+  enableNftMinting.value = simple ? false : readBoolPref(NFT_MINTING_STORAGE_KEY, false);
   explorerId.value = simple ? DEFAULT_EXPLORER_ID : readSavedExplorerId();
 
-  let nextNotifications = { sendFunds: true, receiveFunds: true, walletConnectApproval: true };
+  let nextNotifications = { sendFunds: true, receiveFunds: true, walletConnectApproval: true, tradingActivity: true };
   if (!simple) {
     try {
       const raw = localStorage.getItem(NOTIFICATION_SETTINGS_STORAGE_KEY);
@@ -8404,6 +8697,7 @@ function applySettingsMode() {
           sendFunds: parsed.sendFunds !== false,
           receiveFunds: parsed.receiveFunds !== false,
           walletConnectApproval: parsed.walletConnectApproval !== false,
+          tradingActivity: parsed.tradingActivity !== false,
         };
       }
     } catch {
@@ -8684,8 +8978,9 @@ watch([activeOverlayScreen, receiveAddressType, walletAddress, tokenWalletAddres
   void renderReceiveQr();
 });
 
-watch([activeOverlayScreen, sendMode, sendTokenCategory, activeWalletName], ([screen, mode]) => {
+watch([activeOverlayScreen, sendMode, sendTokenCategory, activeWalletName, selectedSendNft], ([screen, mode]) => {
   if (screen !== 'send-asset') return;
+  if (selectedSendNft.value) return;
   if (mode === 'token' && !sendTokenCategory.value) return;
   void loadTokenSendHistory();
 });
@@ -8795,7 +9090,7 @@ onBeforeUnmount(() => {
             </button>
             <p class="wallet-status" :class="{ 'is-live': hasActiveWcSessions || wizardLive }">
               <span class="wallet-status-dot" aria-hidden="true"></span>
-              {{ wcSessionCount + wizard.sessions.value.length > 0 ? `${wcSessionCount + wizard.sessions.value.length} dApp${wcSessionCount + wizard.sessions.value.length === 1 ? '' : 's'} connected` : 'No dApps connected' }}
+              {{ wcSessionCount + wizard.liveSessions.value.length > 0 ? `${wcSessionCount + wizard.liveSessions.value.length} dApp${wcSessionCount + wizard.liveSessions.value.length === 1 ? '' : 's'} connected` : 'No dApps connected' }}
             </p>
             <div v-if="isAdvancedMode" class="chip-row">
               <button
@@ -8953,6 +9248,9 @@ onBeforeUnmount(() => {
         :copy="(text: string, label: string) => copyText(text, label)"
         :registry-enabled="!isChipnet"
         :bch-ticker="bchTicker"
+        :minting-enabled="enableNftMinting"
+        @send="openSendNftModal"
+        @mint="openMintNftModal"
       />
 
       <CauldronTab
@@ -9026,7 +9324,6 @@ onBeforeUnmount(() => {
             <span class="asset-side">
               <span class="asset-amount">{{ assetAmountLabel(asset) }}</span>
               <span v-if="asset.kind === 'bch' && bchChange24hText" class="asset-side-sub delta" :class="bchChange24hTone">{{ bchChange24hText }}</span>
-              <span v-else-if="asset.kind === 'token' && asset.nftCount" class="asset-side-sub">{{ asset.nftCount }} NFT{{ asset.nftCount === 1 ? '' : 's' }}</span>
             </span>
           </button>
 
@@ -9141,7 +9438,6 @@ onBeforeUnmount(() => {
           <div class="info-row"><span class="info-label">Name</span><span class="info-value">{{ detailAsset.displayName }}</span></div>
           <div class="info-row"><span class="info-label">Ticker</span><span class="info-value">{{ detailAsset.symbol ? tokenTicker(detailAsset) : 'Not published' }}</span></div>
           <div class="info-row"><span class="info-label">Decimals</span><span class="info-value">{{ detailAsset.decimals ?? 0 }}</span></div>
-          <div class="info-row"><span class="info-label">NFTs held</span><span class="info-value">{{ detailAsset.nftCount ?? 0 }}</span></div>
           <div class="info-row">
             <span class="info-label">Token ID</span>
             <span class="info-value info-value-row">
@@ -9405,7 +9701,7 @@ onBeforeUnmount(() => {
         @click="toggleSettingsSection('walletconnect')"
       >
         <span class="section-toggle-title">dApp connections</span>
-        <span class="section-toggle-meta">{{ wcSessionCount + wizard.sessions.value.length > 0 ? `${wcSessionCount + wizard.sessions.value.length} connected` : '' }}</span>
+        <span class="section-toggle-meta">{{ wcSessionCount + wizard.sessions.value.length > 0 ? `${wcSessionCount + wizard.sessions.value.length} session${wcSessionCount + wizard.sessions.value.length === 1 ? '' : 's'}` : '' }}</span>
         <FontAwesomeIcon :icon="['fas', 'chevron-down']" class="section-toggle-chevron" :class="{ 'is-open': isSettingsSectionOpen('walletconnect') }" />
       </button>
       <section v-show="isSettingsSectionOpen('walletconnect')" id="settings-section-walletconnect" class="card group-card" aria-label="dApp connections">
@@ -9421,6 +9717,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="wc-address-block" :class="{ 'has-icon-row': !!cauldronSession }">
+          <h3 class="wc-section-title">Wallet address</h3>
           <p v-if="cauldronSession" class="wc-summary">
             Connected to <strong>{{ CAULDRON_HOST }}</strong> with <strong>{{ activeWalletName }}</strong>
             ({{ appliedDerivationParent || 'path unavailable' }}) · <span class="mono">{{ formatAddressCompact(cauldronSession.address, 22, 5) }}</span>
@@ -9447,7 +9744,7 @@ onBeforeUnmount(() => {
               <FontAwesomeIcon :icon="['fas', 'rotate']" :class="{ 'icon-spin': isCheckingExposedFunds }" />
             </button>
           </div>
-          <InfoHint v-if="activeWalletType === 'hd'" class="hint" title="About this address">First address (index 0) of this path, the same one other wallets show for your recovery phrase. dApps only see this address.</InfoHint>
+          <InfoHint v-if="activeWalletType === 'hd'" class="hint" title="Why this address?">This is the first address (index 0) of this path, the same one other wallets show for your recovery phrase. dApps only see this address.</InfoHint>
         </div>
 
         <div v-if="exposedFundsGap" class="notice notice-warn" role="alert">
@@ -9524,26 +9821,26 @@ onBeforeUnmount(() => {
         </button>
 
         <template v-if="connectProtocol === 'walletconnect' || !wizard.enabled.value">
-        <div v-if="cauldronConnectPrompt && !cauldronSession && !wizard.enabled.value" class="notice" role="status">
-          <FontAwesomeIcon :icon="['fas', 'plug']" />
-          <span>Connect Purze to Cauldron to manage your pools. In Cauldron choose WalletConnect, copy the URI and paste it below. You will be asked to approve the session here.</span>
-        </div>
-
-        <div class="wc-pair">
-          <label for="wc-uri-input" class="field-label">Pair with a WalletConnect URI</label>
+        <div class="wc-pair wc-pair-walletconnect">
+          <h3 class="wc-section-title">Pair with WalletConnect</h3>
+          <p class="wc-connect-instruction">
+            <FontAwesomeIcon :icon="['fas', 'plug']" aria-hidden="true" />
+            <span>{{ cauldronConnectPrompt && !wizard.enabled.value ? 'In Cauldron, choose WalletConnect, copy the URI, then paste it here.' : 'Open the dApp, choose WalletConnect, and paste its connection URI here.' }}</span>
+          </p>
+          <label for="wc-uri-input" class="field-label">WalletConnect URI</label>
           <div class="wc-pair-row">
             <input id="wc-uri-input" v-model="wcUri" placeholder="wc:..." autocomplete="off" spellcheck="false" @keydown.enter.prevent="pairWalletConnect" />
             <button type="button" class="btn btn-primary" :disabled="!activeWallet || !wcUri.trim()" @click="pairWalletConnect">Pair</button>
           </div>
           <p v-if="!activeWallet" class="hint">Select a wallet before pairing.</p>
-          <InfoHint v-else class="hint" title="How to connect">Open the dApp, choose WalletConnect and paste the URI here.</InfoHint>
+          <p v-else class="wc-approval-note"><FontAwesomeIcon :icon="['fas', 'circle-info']" aria-hidden="true" /> Review and approve the connection request in Purze.</p>
         </div>
 
         </template>
 
         <div class="wc-sessions" v-if="wcSessionViews.length > 0 || wizard.sessions.value.length > 0 || (connectProtocol === 'wizardconnect' && wizard.activity.value.length > 0)">
           <div v-if="wcSessionCount + wizard.sessions.value.length > 0" class="wc-sessions-head">
-            <span class="wc-sessions-title">Active sessions</span>
+            <span class="wc-sessions-title">Sessions</span>
             <span class="chip">{{ wcSessionCount + wizard.sessions.value.length }}</span>
           </div>
           <WizardConnectSessions :sessions="wizard.sessions.value" :activity="wizard.activity.value" :show-activity-log="connectProtocol === 'wizardconnect'" @disconnect="wizard.disconnect" />
@@ -9685,13 +9982,26 @@ onBeforeUnmount(() => {
             <span class="sr-only">Show Cauldron Tab</span>
           </label>
         </div>
+        <div class="setting-row is-static">
+          <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'plus']" /></span>
+          <span class="setting-main">
+            <span class="setting-title">Enable NFT minting</span>
+            <span class="setting-sub">Show mint controls for minting-capability NFTs. Each mint creates an immutable NFT and costs a network fee.</span>
+          </span>
+          <label class="toggle" for="nft-minting-toggle">
+            <input id="nft-minting-toggle" class="toggle-input" type="checkbox" role="switch" :checked="enableNftMinting" @change="onNftMintingToggle" />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="sr-only">Enable NFT minting</span>
+          </label>
+        </div>
       </section>
 
 
       </template>
+      <template v-if="isAdvancedMode">
       <h2 class="section-title">Backup &amp; restore</h2>
       <section class="card group-card" aria-label="Backup and restore">
-        <div v-if="isAdvancedMode" class="setting-row is-static">
+        <div class="setting-row is-static">
           <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'cloud-arrow-up']" /></span>
           <span class="setting-main">
             <span class="setting-title">Nostr backup</span>
@@ -9720,6 +10030,7 @@ onBeforeUnmount(() => {
           <FontAwesomeIcon :icon="['fas', 'chevron-right']" class="setting-chevron" />
         </button>
       </section>
+      </template>
 
       <template v-if="isAdvancedMode">
       <h2 class="section-title">Advanced</h2>
@@ -9869,6 +10180,7 @@ onBeforeUnmount(() => {
                   {{ wallet.name }}
                   <span v-if="wallet.name === activeWalletName" class="chip chip-accent">Active</span>
                   <span class="chip">{{ wallet.type === 'hd' ? 'HD' : 'Single' }}</span>
+                  <span v-if="walletHasNfts(wallet.name)" class="chip" title="This wallet has one or more NFTs">Has NFTs</span>
                 </span>
                 <span class="wallet-item-balance">
                   <template v-if="getWalletBalanceEntry(wallet.name).loading">Loading balance...</template>
@@ -9926,9 +10238,13 @@ onBeforeUnmount(() => {
 
           <template v-if="notificationPanelView === 'list'">
             <div class="notif-controls">
-              <div class="seg" role="group" aria-label="Filter notifications">
-                <button type="button" class="seg-btn" :class="{ active: notificationListFilter === 'unread' }" :aria-pressed="notificationListFilter === 'unread'" @click="notificationListFilter = 'unread'">Unread</button>
-                <button type="button" class="seg-btn" :class="{ active: notificationListFilter === 'all' }" :aria-pressed="notificationListFilter === 'all'" @click="notificationListFilter = 'all'">All</button>
+              <div class="seg notif-filter" role="group" aria-label="Filter notifications">
+                <button type="button" class="seg-btn notif-filter-btn" :class="{ active: notificationListFilter === 'unread' }" :aria-pressed="notificationListFilter === 'unread'" aria-label="Show unread notifications" title="Show unread notifications" @click="notificationListFilter = 'unread'">
+                  <FontAwesomeIcon :icon="['fas', 'bell']" aria-hidden="true" /> Unread
+                </button>
+                <button type="button" class="seg-btn notif-filter-btn" :class="{ active: notificationListFilter === 'all' }" :aria-pressed="notificationListFilter === 'all'" aria-label="Show all notifications" title="Show all notifications" @click="notificationListFilter = 'all'">
+                  <FontAwesomeIcon :icon="['fas', 'list-ul']" aria-hidden="true" /> All
+                </button>
               </div>
               <button v-if="notificationCount > 0" type="button" class="link-btn" @click="markAllNotificationsRead">Mark all as read</button>
             </div>
@@ -9939,13 +10255,16 @@ onBeforeUnmount(() => {
 
             <ul v-else class="notif-list">
               <li v-for="item in displayedNotifications" :key="item.id">
-                <button type="button" class="notif-item" :class="{ 'is-unread': !item.read }" @click="handleNotificationClick(item)">
+                <button type="button" class="notif-item" :class="{ 'is-unread': !item.read }" :title="item.message" @click="handleNotificationClick(item)">
                   <span class="notif-avatar" aria-hidden="true"><FontAwesomeIcon :icon="['fas', item.icon]" /></span>
                   <span class="notif-content">
+                    <span class="notif-heading">
+                      <span class="notif-title">{{ item.label }}</span>
+                      <span class="notif-meta">{{ formatNotificationTime(item.createdAt) }}</span>
+                    </span>
                     <span class="notif-message">{{ item.message }}</span>
-                    <span class="notif-meta">{{ item.label }} · {{ formatNotificationTime(item.createdAt) }}</span>
                   </span>
-                  <span v-if="!item.read" class="notif-dot" aria-label="Unread"></span>
+                  <span class="notif-dot" :class="{ 'is-read': item.read }" aria-hidden="true"></span>
                 </button>
               </li>
             </ul>
@@ -10118,7 +10437,7 @@ onBeforeUnmount(() => {
                     <FontAwesomeIcon v-if="asset.kind === 'token' && asset.category && isTokenCategoryFavorite(asset.category)" :icon="['fas', 'star']" class="asset-star" aria-label="Favorite" />
                     {{ asset.displayName }}
                   </span>
-                  <span class="asset-sub">{{ assetAmountLabel(asset) }}<template v-if="asset.kind === 'token' && asset.nftCount"> · {{ asset.nftCount }} NFT{{ asset.nftCount === 1 ? '' : 's' }}</template></span>
+                  <span class="asset-sub">{{ assetAmountLabel(asset) }}</span>
                 </span>
               </button>
               <div class="manage-row-actions">
@@ -10690,12 +11009,13 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="tabs tabs-inline" role="tablist" aria-label="Send sections">
+        <div v-if="!selectedSendNft" class="tabs tabs-inline" role="tablist" aria-label="Send sections">
           <button type="button" role="tab" class="tab" :class="{ active: sendModalTabView === 'send' }" :aria-selected="sendModalTabView === 'send'" @click="setSendModalTabView('send')">Send</button>
           <button type="button" role="tab" class="tab" :class="{ active: sendModalTabView === 'history' }" :aria-selected="sendModalTabView === 'history'" @click="setSendModalTabView('history')">Recent transactions</button>
         </div>
 
-        <div class="sheet-body" v-if="sendModalTabView === 'send'">
+        <div class="sheet-body" v-if="selectedSendNft || sendModalTabView === 'send'">
+          <p v-if="selectedSendNft" class="hint">Sending {{ selectedSendNft.name }}. Any tokens attached to this NFT move with it; network fees are paid in BCH.</p>
           <div class="field" v-if="hasOtherWallets && !isBurningToken">
             <label for="send-modal-destination-mode-select">Send to</label>
             <UiSelect class="compact-select" id="send-modal-destination-mode-select" :model-value="sendDestinationMode" :options="sendDestinationModeOptions" @update:modelValue="onSendDestinationModeChange" />
@@ -10744,7 +11064,7 @@ onBeforeUnmount(() => {
             <p class="hint" v-else>USD rate is unavailable right now, so this field is disabled.</p>
           </div>
 
-          <div class="field" v-else>
+          <div class="field" v-else-if="!selectedSendNft">
             <label for="send-modal-token-amount-input">Amount{{ selectedSendToken ? ` (${selectedSendToken.decimals} decimals)` : '' }}</label>
             <input id="send-modal-token-amount-input" v-model="sendTokenAmount" inputmode="decimal" :placeholder="selectedSendToken?.decimals ? '1.0' : '1'" />
             <p class="hint" v-if="selectedSendToken">
@@ -10756,15 +11076,15 @@ onBeforeUnmount(() => {
             type="button"
             class="btn btn-primary btn-block"
             :class="{ 'btn-danger': isBurningToken }"
-            :disabled="isSendingFunds || (sendMode === 'token' && sendableTokens.length === 0) || (sendDestinationMode === 'wallet' && (isResolvingWalletAddress || !sendToAddress || !!sendToWalletError)) || (sendDestinationMode === 'external' && (!sendToAddress.trim() || !!externalSendAddressResolution.error))"
+            :disabled="isSendingFunds || (sendMode === 'token' && !selectedSendNft && sendableTokens.length === 0) || (sendDestinationMode === 'wallet' && (isResolvingWalletAddress || !sendToAddress || !!sendToWalletError)) || (sendDestinationMode === 'external' && (!sendToAddress.trim() || !!externalSendAddressResolution.error))"
             @click="sendFunds"
           >
             <FontAwesomeIcon :icon="['fas', isSendingFunds ? 'rotate' : 'paper-plane']" :class="{ 'icon-spin': isSendingFunds }" />
-            {{ isSendingFunds ? (isBurningToken ? 'Burning...' : 'Sending...') : (isBurningToken ? 'Burn CashToken' : (sendMode === 'token' ? 'Send CashToken' : `Send ${bchTicker}`)) }}
+            {{ isSendingFunds ? (isBurningToken ? 'Burning...' : 'Sending...') : (isBurningToken ? 'Burn CashToken' : (selectedSendNft ? 'Send NFT' : (sendMode === 'token' ? 'Send CashToken' : `Send ${bchTicker}`))) }}
           </button>
         </div>
 
-        <div class="sheet-body" v-if="sendModalTabView === 'history'">
+        <div class="sheet-body" v-if="!selectedSendNft && sendModalTabView === 'history'">
           <div class="history-head">
             <strong>Recent {{ sendMode === 'token' ? 'token' : bchTicker }} transactions</strong>
             <button type="button" class="mini-btn" :disabled="isLoadingTokenSendHistory" aria-label="Refresh transaction history" title="Refresh transaction history" @click="loadTokenSendHistory()">
@@ -10807,6 +11127,51 @@ onBeforeUnmount(() => {
               </button>
             </li>
           </ul>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="activeOverlayScreen === 'mint-nft' && selectedMintNft" class="sheet-overlay" @click.self="closeMintNftModal">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Mint an NFT">
+        <div class="sheet-head">
+          <div>
+            <h2 class="sheet-title">Mint an NFT</h2>
+            <p class="sheet-sub">Create one immutable NFT in this collection</p>
+          </div>
+          <button type="button" class="sheet-close" aria-label="Close mint NFT screen" :disabled="isSendingFunds || isPreparingMintNft" @click="closeMintNftModal">
+            <FontAwesomeIcon :icon="['fas', 'xmark']" />
+          </button>
+        </div>
+        <div class="sheet-body">
+          <p class="hint">Purze will use a minting authority for this collection and return it to your wallet after the transaction.</p>
+          <div class="info-row">
+            <span class="info-label">Collection ID</span>
+            <code class="info-value mono">{{ selectedMintNft.category.slice(0, 8) }}…{{ selectedMintNft.category.slice(-6) }}</code>
+          </div>
+          <div class="info-row">
+            <span class="info-label">New NFT</span>
+            <span class="info-value">Immutable</span>
+          </div>
+          <div v-if="mintNftReview" class="info-row">
+            <span class="info-label">Network fee</span>
+            <span class="info-value">{{ formatBchFromSats(mintNftReview.feeSats) }} {{ bchTicker }}</span>
+          </div>
+          <p v-if="mintNftReview" class="hint">Fee preview is based on current wallet inputs. Purze checks it again before signing.</p>
+          <div class="field">
+            <label for="mint-nft-commitment">Commitment text (optional)</label>
+            <input id="mint-nft-commitment" v-model="mintNftCommitment" type="text" maxlength="40" :aria-invalid="mintNftCommitmentByteLength > 40" aria-describedby="mint-nft-commitment-hint" placeholder="For example, Series #2" />
+            <p id="mint-nft-commitment-hint" class="hint">Stored on-chain as UTF-8 data, up to 40 bytes. This does not add registry image or name metadata. {{ mintNftCommitmentByteLength }}/40 bytes.</p>
+            <p v-if="mintNftCommitmentByteLength > 40" class="nostr-error" role="alert">Commitment text must be 40 UTF-8 bytes or less.</p>
+          </div>
+          <p v-if="mintNftError" class="nostr-error" role="alert">{{ mintNftError }}</p>
+          <p class="hint">The new NFT output locks 0.00001 {{ bchTicker }} (1,000 satoshis). Miner fees are extra and paid from your wallet.</p>
+          <div class="button-pair">
+            <button type="button" class="btn btn-ghost" :disabled="isSendingFunds || isPreparingMintNft" @click="closeMintNftModal">Cancel</button>
+            <button type="button" class="btn btn-primary" :aria-label="mintNftReview ? 'Confirm and mint one immutable NFT' : 'Review NFT mint transaction'" :disabled="isSendingFunds || isPreparingMintNft || mintNftCommitmentByteLength > 40" @click="mintSelectedNft">
+              <FontAwesomeIcon :icon="['fas', isSendingFunds || isPreparingMintNft ? 'rotate' : 'plus']" :class="{ 'icon-spin': isSendingFunds || isPreparingMintNft }" />
+              {{ isPreparingMintNft ? 'Preparing...' : isSendingFunds ? 'Minting...' : mintNftReview ? 'Confirm & Mint' : 'Review mint' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -11258,7 +11623,8 @@ onBeforeUnmount(() => {
         <div class="sheet-body">
           <p>Purze is a streamlined wallet focused on fast day-to-day BCH and CashToken use.</p>
           <div class="info-row"><span class="info-label">Version</span><span class="info-value">v{{ APP_VERSION }} (Beta)</span></div>
-          <div class="info-row"><span class="info-label">Capabilities</span><span class="info-value">Multiple wallets, custom derivation paths, BCH and CashToken sending, token metadata and WalletConnect.</span></div>
+          <div class="info-row"><span class="info-label">Capabilities</span><span class="info-value">Multiple wallets, custom derivation paths, BCH and CashToken sending, token metadata, WalletConnect and WizardConnect.</span></div>
+          <div class="info-row"><span class="info-label">Why WizardConnect?</span><span class="info-value">Purze recommends WizardConnect for compatible BCH dApps, especially DeFi. Its HD-aware connection lets dApps work with dedicated receive, change and DeFi paths instead of only one address. Private keys stay in Purze and transactions still need your approval. WalletConnect remains available for compatibility and message signing.</span></div>
           <div class="info-row"><span class="info-label">Swaps &amp; limit orders</span><span class="info-value">Swap on Cauldron and place limit orders for any token listed there, including very low-priced tokens that show full-precision prices.</span></div>
           <div class="info-row"><span class="info-label">Auto Spot Grid</span><span class="info-value">Set a price range, number of intervals, take profit and stop loss. The grid buys on dips and sells on rises, and when you stop it you choose to keep the tokens or sell them to BCH.</span></div>
           <div class="info-row"><span class="info-label">Orders &amp; grids overview</span><span class="info-value">One screen for every running and finished limit order and grid, with filters, USD or BCH prices, adjustable decimals and quick stop or cancel.</span></div>

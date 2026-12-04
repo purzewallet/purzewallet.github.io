@@ -93,7 +93,8 @@ onBeforeUnmount(stopScan);
 </script>
 
 <template>
-  <div class="wc-pair">
+  <div class="wc-connect-section">
+    <h3 class="wc-section-title">Connect a dApp</h3>
     <div v-if="!hideProtocolSelector" class="seg seg-wide" role="tablist" aria-label="Connection protocol">
       <button type="button" role="tab" class="seg-btn" :class="{ active: modelValue === 'walletconnect' }" :aria-selected="modelValue === 'walletconnect'" @click="emit('update:modelValue', 'walletconnect')">
         WalletConnect <span class="proto-badge">WC</span>
@@ -112,33 +113,34 @@ onBeforeUnmount(stopScan);
     </p>
 
     <template v-if="modelValue === 'wizardconnect' && wizardEnabled">
-      <p v-if="cauldronHint" class="notice notice-flush" role="status">
+      <p class="wc-connect-instruction" role="status">
         <FontAwesomeIcon :icon="['fas', 'plug']" />
-        <span>In Cauldron choose WizardConnect and copy the link, then paste it below.</span>
+        <span>{{ cauldronHint ? 'In Cauldron, choose WizardConnect and copy the connection link.' : 'In the dApp, choose WizardConnect and copy its connection link.' }}</span>
       </p>
-      <label for="wiz-uri-input" class="field-label">Pair with a WizardConnect URI</label>
+      <label for="wiz-uri-input" class="field-label">WizardConnect URI</label>
       <div class="wc-pair-row">
-        <input id="wiz-uri-input" ref="inputEl" :value="uri" :placeholder="cauldronHint ? 'Paste Cauldron WizardConnect URI (wiz://...)' : 'wiz://...'" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" :aria-invalid="!!error" @input="emit('update:uri', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('pair')" />
+        <input id="wiz-uri-input" ref="inputEl" :value="uri" placeholder="Paste URI (wiz://...)" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" :aria-invalid="!!error" @input="emit('update:uri', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('pair')" />
         <button type="button" class="btn btn-primary" :disabled="disabled || !uri.trim()" @click="emit('pair')">Pair</button>
       </div>
       <p v-if="clipboardFilled && !error" class="hint" role="status">Found a WizardConnect link on your clipboard. Check it, then tap Pair. Nothing connects until you approve.</p>
       <p v-if="error" class="nostr-error" role="alert">{{ error }}</p>
-      <div class="button-pair">
+      <p class="wc-approval-note"><FontAwesomeIcon :icon="['fas', 'circle-info']" aria-hidden="true" /> Review and approve the connection request in Purze.</p>
+      <div class="wc-connect-actions">
         <button v-if="canScan && !scanning" type="button" class="btn btn-ghost" :disabled="disabled" @click="startScan">Scan QR</button>
         <button v-if="scanning" type="button" class="btn btn-ghost" @click="stopScan">Stop scanning</button>
-        <button type="button" class="btn btn-ghost" @click="emit('help')"><FontAwesomeIcon :icon="['fas', 'circle-info']" /> What is WizardConnect?</button>
+        <button type="button" class="btn btn-ghost" aria-label="Learn about WizardConnect" title="Learn about WizardConnect" @click="emit('help')"><FontAwesomeIcon :icon="['fas', 'circle-info']" /> Learn more</button>
       </div>
       <video v-show="scanning" ref="videoEl" class="wiz-scan-video" playsinline muted></video>
       <p v-if="scanError" class="nostr-error" role="alert">{{ scanError }}</p>
       <p v-if="disabled" class="hint">Select an HD wallet before pairing.</p>
-      <InfoHint v-else class="hint" title="How to connect">Open the dApp, choose WizardConnect, and paste the link (or scan its QR). You approve before anything connects.</InfoHint>
     </template>
   </div>
 </template>
 
 <style scoped>
 .wiz-scan-video { width: 100%; max-height: 240px; border-radius: var(--radius-sm); background: var(--surface-hover); object-fit: cover; }
+.wc-connect-actions { display: flex; gap: 8px; }
+.wc-connect-actions .btn { flex: 1; min-width: 0; padding-left: 8px; padding-right: 8px; font-size: 12px; white-space: nowrap; }
 .proto-badge { margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; background: var(--surface-hover); color: var(--text-muted); }
 .seg-btn.active .proto-badge { background: rgba(255, 255, 255, 0.22); color: inherit; }
-.notice-flush { margin: 0; }
 </style>

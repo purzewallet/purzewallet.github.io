@@ -29,6 +29,11 @@ const props = defineProps<{
   copy: (text: string, label: string) => void;
   registryEnabled: boolean;
   bchTicker?: string;
+  mintingEnabled: boolean;
+}>();
+const emit = defineEmits<{
+  (e: 'send', holding: NftHolding, name: string): void;
+  (e: 'mint', holding: NftHolding): void;
 }>();
 
 const PAGE_SIZE = 12;
@@ -128,6 +133,18 @@ const summaryText = computed(() => {
 // --- detail sheet ---
 const commitmentView = computed(() => (selected.value ? describeCommitment(selected.value.commitment) : null));
 const detailName = computed(() => selectedMeta.value?.name ?? (selected.value ? fallbackNftName(selected.value) : 'NFT'));
+function sendSelectedNft() {
+  if (!selected.value) return;
+  emit('send', selected.value, detailName.value);
+  closeNft();
+}
+
+function mintSelectedNft() {
+  if (!selected.value || selected.value.capability !== 'minting') return;
+  emit('mint', selected.value);
+  closeNft();
+}
+
 const detailCollection = computed(() => {
   if (!selected.value) return null;
   const category = selected.value.category;
@@ -237,38 +254,56 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}‚
           </button>
         </div>
 
-        <div class="sheet-body">
-          <div class="nft-detail-art">
-            <NftImage
-              fit="contain"
-              :sources="detailSources"
-              :label="detailName"
-              :seed="selected.category"
-              :pending="selectedMetaLoading"
-              :lazy="false"
-              @resolved="detailImageUri = $event"
-            />
-          </div>
-          <a v-if="detailImageUri && detailImageUri.startsWith('https://')" class="cex-link nft-open-image" :href="detailImageUri" target="_blank" rel="noopener noreferrer">Open full image</a>
-
-          <div class="nft-tags">
-            <span class="nft-pill" :class="`cap-${selected.capability}`">{{ CAPABILITY_INFO[selected.capability].label }}</span>
-            <span v-if="attachedText" class="nft-pill cap-attached">Carries {{ attachedText }}</span>
-            <span v-if="detailGroup" class="nft-pill cap-count">{{ detailGroup.holdings.length }} in this collection</span>
+        <div class="sheet-body nft-detail-body">
+          <div class="nft-detail-hero">
+            <div class="nft-detail-art">
+              <NftImage
+                fit="contain"
+                :sources="detailSources"
+                :label="detailName"
+                :seed="selected.category"
+                :pending="selectedMetaLoading"
+                :lazy="false"
+                @resolved="detailImageUri = $event"
+              />
+            </div>
+            <a v-if="detailImageUri?.startsWith('https://')" class="cex-link nft-open-image" :href="detailImageUri" target="_blank" rel="noopener noreferrer">
+              Open full image <FontAwesomeIcon :icon="['fas', 'arrow-up-right-from-square']" />
+            </a>
           </div>
 
-          <div class="nft-cap" :class="`cap-${selected.capability}`">
-            <strong>{{ CAPABILITY_INFO[selected.capability].label }}</strong>
-            <span>{{ CAPABILITY_INFO[selected.capability].hint }}</span>
+          <div class="nft-detail-overview">
+            <div class="nft-tags">
+              <span class="nft-pill" :class="`cap-${selected.capability}`">{{ CAPABILITY_INFO[selected.capability].label }}</span>
+              <span v-if="attachedText" class="nft-pill cap-attached">Carries {{ attachedText }}</span>
+              <span v-if="detailGroup" class="nft-pill cap-count">{{ detailGroup.holdings.length }} in this collection</span>
+            </div>
+
+            <div class="nft-cap" :class="`cap-${selected.capability}`">
+              <FontAwesomeIcon :icon="['fas', selected.capability === 'minting' ? 'triangle-exclamation' : 'circle-info']" aria-hidden="true" />
+              <span>
+                <strong>{{ CAPABILITY_INFO[selected.capability].label }}</strong>
+                <span>{{ CAPABILITY_INFO[selected.capability].hint }}</span>
+              </span>
+            </div>
           </div>
 
-          <p v-if="selectedMetaLoading" class="hint">Looking up details‚Ä¶</p>
-          <p v-if="selectedMeta?.description" class="nft-description">{{ selectedMeta.description }}</p>
-          <p v-if="registryNote" class="hint">{{ registryNote }}</p>
+          <div class="nft-detail-actions" :class="{ 'has-mint-action': mintingEnabled && selected.capability === 'minting' }">
+            <button type="button" class="btn btn-primary btn-block" @click="sendSelectedNft">
+              <FontAwesomeIcon :icon="['fas', 'paper-plane']" /> Send NFT
+            </button>
+            <button v-if="mintingEnabled && selected.capability === 'minting'" type="button" class="btn btn-ghost btn-block" @click="mintSelectedNft">
+              <FontAwesomeIcon :icon="['fas', 'plus']" /> Mint NFT
+            </button>
+          </div>
+
+          <p v-if="selectedMetaLoading" class="nft-detail-note" role="status">Looking up NFT details‚Ä¶</p>
+          <p v-if="selectedMeta?.description" class="nft-description nft-description-card">{{ selectedMeta.description }}</p>
+          <p v-if="registryNote" class="nft-detail-note">{{ registryNote }}</p>
 
           <section v-if="selectedMeta?.attributes?.length" class="nft-section">
             <h3 class="nft-section-title">Attributes</h3>
-            <dl class="nft-attributes">
+            <dl class="card nft-attributes">
               <div v-for="attribute in selectedMeta.attributes" :key="attribute.label">
                 <dt>{{ attribute.label }}</dt>
                 <dd>{{ attribute.value }}</dd>
@@ -277,45 +312,68 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}‚
           </section>
 
           <section class="nft-section">
-            <h3 class="nft-section-title">On-chain data</h3>
-            <dl class="nft-facts">
-              <dt>Commitment</dt>
-              <dd>
-                <template v-if="commitmentView?.byteLength">
-                  <code>{{ commitmentView.hex.length > 40 ? shortHash(commitmentView.hex) : commitmentView.hex }}</code>
-                  <span v-if="commitmentView.text" class="nft-muted"> ‚Äú{{ commitmentView.text }}‚Äù</span>
-                  <span class="nft-muted"> ¬∑ {{ commitmentView.byteLength }} byte{{ commitmentView.byteLength === 1 ? '' : 's' }}</span>
-                  <button type="button" class="link-btn" @click="copy(commitmentView.hex, 'Commitment')">Copy</button>
-                </template>
-                <span v-else class="nft-muted">None (empty)</span>
-              </dd>
-              <template v-if="attachedText">
-                <dt>Attached tokens</dt>
-                <dd>{{ attachedText }}</dd>
-              </template>
-              <template v-if="selected.satoshis > 0n">
-                <dt>BCH inside</dt>
-                <dd>{{ satsToBchText(selected.satoshis) }} {{ bchTicker ?? 'BCH' }} <span class="nft-muted">¬∑ locked in the NFT's output</span></dd>
-              </template>
-              <dt>Collection ID</dt>
-              <dd>
-                <code>{{ shortHash(selected.category) }}</code>
-                <button type="button" class="link-btn" @click="copy(selected.category, 'Collection ID')">Copy</button>
-                <a v-if="tokenUrl" class="cex-link nft-inline-link" :href="tokenUrl(selected.category)" target="_blank" rel="noopener noreferrer">Token explorer</a>
-              </dd>
-              <dt>UTXO</dt>
-              <dd>
-                <a class="cex-link" :href="txUrl(selected.txid)" target="_blank" rel="noopener noreferrer">{{ selected.txid.slice(0, 8) }}‚Ä¶{{ selected.txid.slice(-6) }}:{{ selected.vout }}</a>
-                <button type="button" class="link-btn" @click="copy(selected.id, 'UTXO')">Copy</button>
-              </dd>
+            <h3 class="nft-section-title">On-chain details</h3>
+            <dl class="card info-card nft-info-card">
+              <div class="info-row">
+                <dt class="info-label">Commitment</dt>
+                <dd class="info-value nft-fact-value">
+                  <template v-if="commitmentView?.byteLength">
+                    <span class="nft-fact-content">
+                      <code>{{ commitmentView.hex.length > 40 ? shortHash(commitmentView.hex) : commitmentView.hex }}</code>
+                      <span v-if="commitmentView.text" class="nft-muted">{{ commitmentView.text }}</span>
+                      <span class="nft-muted">{{ commitmentView.byteLength }} byte{{ commitmentView.byteLength === 1 ? '' : 's' }}</span>
+                    </span>
+                    <button type="button" class="mini-btn" aria-label="Copy commitment" @click="copy(commitmentView.hex, 'Commitment')">
+                      <FontAwesomeIcon :icon="['fas', 'copy']" />
+                    </button>
+                  </template>
+                  <span v-else class="nft-muted">Empty</span>
+                </dd>
+              </div>
+              <div v-if="attachedText" class="info-row">
+                <dt class="info-label">Attached tokens</dt>
+                <dd class="info-value">{{ attachedText }}</dd>
+              </div>
+              <div v-if="selected.satoshis > 0n" class="info-row">
+                <dt class="info-label">BCH inside</dt>
+                <dd class="info-value nft-fact-value">
+                  <strong>{{ satsToBchText(selected.satoshis) }} {{ bchTicker ?? 'BCH' }}</strong>
+                  <span class="nft-muted">Locked in output</span>
+                </dd>
+              </div>
+              <div class="info-row">
+                <dt class="info-label">Collection ID</dt>
+                <dd class="info-value nft-fact-value">
+                  <code :title="selected.category">{{ shortHash(selected.category) }}</code>
+                  <button type="button" class="mini-btn" aria-label="Copy collection ID" @click="copy(selected.category, 'Collection ID')">
+                    <FontAwesomeIcon :icon="['fas', 'copy']" />
+                  </button>
+                  <a v-if="tokenUrl" class="cex-link nft-inline-link" :href="tokenUrl(selected.category)" target="_blank" rel="noopener noreferrer">Explorer</a>
+                </dd>
+              </div>
+              <div class="info-row">
+                <dt class="info-label">UTXO</dt>
+                <dd class="info-value nft-fact-value">
+                  <a class="cex-link" :href="txUrl(selected.txid)" target="_blank" rel="noopener noreferrer">{{ selected.txid.slice(0, 8) }}‚Ä¶{{ selected.txid.slice(-6) }}:{{ selected.vout }}</a>
+                  <button type="button" class="mini-btn" aria-label="Copy UTXO" @click="copy(selected.id, 'UTXO')">
+                    <FontAwesomeIcon :icon="['fas', 'copy']" />
+                  </button>
+                </dd>
+              </div>
             </dl>
           </section>
 
-          <section v-if="detailCollection.description || detailCollection.links.length" class="nft-section">
+          <section class="nft-section">
             <h3 class="nft-section-title">About the collection</h3>
-            <p v-if="detailCollection.description" class="nft-description">{{ detailCollection.description }}</p>
-            <div v-if="detailCollection.links.length" class="nft-links">
-              <a v-for="link in detailCollection.links" :key="link.url" class="chip chip-accent" :href="link.url" target="_blank" rel="noopener noreferrer">{{ link.label }}</a>
+            <div class="card nft-collection-card">
+              <div class="nft-collection-meta">
+                <strong>{{ detailCollection.name }}</strong>
+                <span v-if="detailCollection.symbol" class="nft-muted">{{ detailCollection.symbol.replace(/^\$+/, '') }}</span>
+              </div>
+              <p v-if="detailCollection.description" class="nft-description">{{ detailCollection.description }}</p>
+              <div v-if="detailCollection.links.length" class="nft-links">
+                <a v-for="link in detailCollection.links" :key="link.url" class="chip chip-accent" :href="link.url" target="_blank" rel="noopener noreferrer">{{ link.label }}</a>
+              </div>
             </div>
           </section>
         </div>
@@ -395,14 +453,70 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}‚
   cursor: pointer;
 }
 
+.nft-detail-body {
+  gap: 12px;
+}
+
+.nft-detail-hero {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.nft-detail-art {
+  width: min(100%, 300px);
+  aspect-ratio: 1;
+  max-height: 300px;
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+}
+
+.nft-open-image {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.nft-detail-overview {
+  display: grid;
+  gap: 8px;
+}
+
+.nft-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .nft-cap {
   display: grid;
-  gap: 2px;
-  padding: 10px 12px;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--text);
   font-size: 12.5px;
+}
+
+.nft-cap > svg {
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.nft-cap > span {
+  display: grid;
+  gap: 3px;
 }
 
 .nft-cap strong {
@@ -410,17 +524,52 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}‚
 }
 
 .nft-cap.cap-minting {
+  border-color: var(--border-soft);
   background: var(--warning-bg);
 }
 
+.nft-cap.cap-minting > svg,
 .nft-cap.cap-minting strong {
   color: var(--warning);
+}
+
+.nft-detail-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.nft-detail-actions.has-mint-action {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.nft-detail-actions .btn {
+  min-width: 0;
+  justify-content: center;
+}
+
+.nft-detail-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 
 .nft-description {
   margin: 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.nft-description-card {
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
 }
 
 .nft-attributes {
@@ -447,26 +596,72 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}‚
   font-weight: 700;
 }
 
-.nft-facts {
+.nft-info-card {
+  padding: 2px 0;
+}
+
+.nft-info-card .info-row {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px 14px;
-  margin: 0;
-  font-size: 12.5px;
+  grid-template-columns: minmax(72px, 0.65fr) minmax(0, 1.35fr);
+  align-items: center;
+  gap: 4px 8px;
+  padding: 7px 12px;
 }
 
-.nft-facts dt,
-.nft-muted {
-  color: var(--text-muted);
+.nft-info-card dd {
+  margin: 0;
+  min-width: 0;
 }
 
-.nft-facts dd {
-  margin: 0;
+.nft-fact-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.nft-fact-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.nft-facts code {
+.nft-fact-value code {
+  overflow-wrap: anywhere;
   font-size: 12px;
+}
+
+.nft-info-card .mini-btn {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+  border-radius: 8px;
+}
+
+.nft-muted {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.nft-collection-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.nft-collection-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .nft-toolbar {
@@ -543,18 +738,6 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}‚
   color: var(--text-muted);
 }
 
-.nft-detail-art {
-  aspect-ratio: 1;
-  max-height: 320px;
-  width: 100%;
-}
-
-.nft-open-image {
-  justify-self: end;
-  font-size: 12px;
-}
-
-.nft-tags,
 .nft-links {
   display: flex;
   flex-wrap: wrap;
@@ -576,7 +759,17 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}‚
 }
 
 .nft-inline-link {
-  margin-left: 8px;
   font-size: 12px;
+}
+
+@media (max-width: 380px) {
+  .nft-detail-actions.has-mint-action {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nft-info-card .info-row {
+    grid-template-columns: minmax(68px, 0.6fr) minmax(0, 1.4fr);
+    padding-inline: 10px;
+  }
 }
 </style>

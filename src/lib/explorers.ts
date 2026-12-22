@@ -11,9 +11,15 @@ export type ExplorerOption = {
 };
 
 export const EXPLORER_STORAGE_KEY = 'slim.explorer.v1';
-export const DEFAULT_EXPLORER_ID: ExplorerId = 'salemkode';
+export const DEFAULT_EXPLORER_ID: ExplorerId = 'toknsight';
 
 export const EXPLORERS: ExplorerOption[] = [
+  {
+    id: 'toknsight',
+    label: 'ToknSight Explorer',
+    addressUrl: (address) => `https://toknsight.pages.dev/address/${encodeURIComponent(address)}`,
+    txUrl: (hash) => `https://toknsight.pages.dev/tx/${encodeURIComponent(hash)}`,
+  },
   {
     id: 'salemkode',
     label: 'SalemKode Explorer',

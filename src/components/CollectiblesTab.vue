@@ -34,6 +34,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'send', holding: NftHolding, name: string): void;
   (e: 'mint', holding: NftHolding): void;
+  (e: 'enable-minting'): void;
 }>();
 
 const PAGE_SIZE = 12;
@@ -143,6 +144,10 @@ function mintSelectedNft() {
   if (!selected.value || selected.value.capability !== 'minting') return;
   emit('mint', selected.value);
   closeNft();
+}
+
+function enableMinter() {
+  emit('enable-minting');
 }
 
 const detailCollection = computed(() => {
@@ -288,14 +293,39 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
             </div>
           </div>
 
-          <div class="nft-detail-actions" :class="{ 'has-mint-action': mintingEnabled && selected.capability === 'minting' }">
+          <div class="nft-detail-actions">
             <button type="button" class="btn btn-primary btn-block" @click="sendSelectedNft">
               <FontAwesomeIcon :icon="['fas', 'paper-plane']" /> Send NFT
             </button>
-            <button v-if="mintingEnabled && selected.capability === 'minting'" type="button" class="btn btn-ghost btn-block" @click="mintSelectedNft">
-              <FontAwesomeIcon :icon="['fas', 'plus']" /> Mint NFT
-            </button>
           </div>
+
+          <section v-if="selected.capability === 'minting'" class="nft-minter-card" aria-label="NFT minter">
+            <div class="nft-minter-icon" aria-hidden="true">
+              <FontAwesomeIcon :icon="['fas', 'cube']" />
+            </div>
+            <div class="nft-minter-copy">
+              <span class="nft-minter-eyebrow">Minting authority detected</span>
+              <h3>Minter</h3>
+              <p v-if="mintingEnabled">This NFT can create a new immutable collectible. The minting authority is retained in your wallet.</p>
+              <p v-else>Minting is off by default. Enable it here to create a new collectible with this authority.</p>
+            </div>
+            <button
+              v-if="mintingEnabled"
+              type="button"
+              class="btn btn-primary btn-small nft-minter-action"
+              @click="mintSelectedNft"
+            >
+              <FontAwesomeIcon :icon="['fas', 'plus']" /> Create NFT
+            </button>
+            <button
+              v-else
+              type="button"
+              class="btn btn-ghost btn-small nft-minter-action"
+              @click="enableMinter"
+            >
+              <FontAwesomeIcon :icon="['fas', 'shield-halved']" /> Enable minter
+            </button>
+          </section>
 
           <p v-if="selectedMetaLoading" class="nft-detail-note" role="status">Looking up NFT detailsâ€¦</p>
           <p v-if="selectedMeta?.description" class="nft-description nft-description-card">{{ selectedMeta.description }}</p>
@@ -323,7 +353,7 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
                       <span v-if="commitmentView.text" class="nft-muted">{{ commitmentView.text }}</span>
                       <span class="nft-muted">{{ commitmentView.byteLength }} byte{{ commitmentView.byteLength === 1 ? '' : 's' }}</span>
                     </span>
-                    <button type="button" class="mini-btn" aria-label="Copy commitment" @click="copy(commitmentView.hex, 'Commitment')">
+                    <button type="button" class="mini-btn nft-copy-btn" aria-label="Copy commitment" title="Copy commitment" @click="copy(commitmentView.hex, 'Commitment')">
                       <FontAwesomeIcon :icon="['fas', 'copy']" />
                     </button>
                   </template>
@@ -345,7 +375,7 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
                 <dt class="info-label">Collection ID</dt>
                 <dd class="info-value nft-fact-value">
                   <code :title="selected.category">{{ shortHash(selected.category) }}</code>
-                  <button type="button" class="mini-btn" aria-label="Copy collection ID" @click="copy(selected.category, 'Collection ID')">
+                  <button type="button" class="mini-btn nft-copy-btn" aria-label="Copy collection ID" title="Copy collection ID" @click="copy(selected.category, 'Collection ID')">
                     <FontAwesomeIcon :icon="['fas', 'copy']" />
                   </button>
                   <a v-if="tokenUrl" class="cex-link nft-inline-link" :href="tokenUrl(selected.category)" target="_blank" rel="noopener noreferrer">Explorer</a>
@@ -355,7 +385,7 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
                 <dt class="info-label">UTXO</dt>
                 <dd class="info-value nft-fact-value">
                   <a class="cex-link" :href="txUrl(selected.txid)" target="_blank" rel="noopener noreferrer">{{ selected.txid.slice(0, 8) }}â€¦{{ selected.txid.slice(-6) }}:{{ selected.vout }}</a>
-                  <button type="button" class="mini-btn" aria-label="Copy UTXO" @click="copy(selected.id, 'UTXO')">
+                  <button type="button" class="mini-btn nft-copy-btn" aria-label="Copy UTXO" title="Copy UTXO" @click="copy(selected.id, 'UTXO')">
                     <FontAwesomeIcon :icon="['fas', 'copy']" />
                   </button>
                 </dd>
@@ -539,13 +569,68 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
   gap: 8px;
 }
 
-.nft-detail-actions.has-mint-action {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .nft-detail-actions .btn {
   min-width: 0;
   justify-content: center;
+}
+
+.nft-minter-card {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+  box-shadow: 0 0 18px var(--accent-glow);
+}
+
+.nft-minter-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: 18px;
+}
+
+.nft-minter-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.nft-minter-copy h3,
+.nft-minter-copy p {
+  margin: 0;
+}
+
+.nft-minter-copy h3 {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.nft-minter-copy p {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.nft-minter-eyebrow {
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.nft-minter-action {
+  grid-column: 1 / -1;
+  width: 100%;
 }
 
 .nft-detail-note {
@@ -637,11 +722,32 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
   font-size: 12px;
 }
 
-.nft-info-card .mini-btn {
-  width: 28px;
-  height: 28px;
-  flex-basis: 28px;
+.nft-info-card .nft-copy-btn {
+  box-sizing: border-box;
+  width: 30px;
+  min-width: 30px;
+  max-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  flex: 0 0 30px;
+  align-self: center;
+  padding: 0;
+  border: 1px solid var(--border-soft);
   border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.nft-info-card .nft-copy-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.nft-info-card .nft-copy-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .nft-muted {
@@ -763,10 +869,6 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
 }
 
 @media (max-width: 380px) {
-  .nft-detail-actions.has-mint-action {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .nft-info-card .info-row {
     grid-template-columns: minmax(68px, 0.6fr) minmax(0, 1.4fr);
     padding-inline: 10px;

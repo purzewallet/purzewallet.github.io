@@ -3,6 +3,7 @@
 // App.vue untouched; this component renders only the selector and the WizardConnect side.
 import { onBeforeUnmount, ref } from 'vue';
 import InfoHint from '../InfoHint.vue';
+import { detectQrVideoFrame, nativeQrDetector, type BarcodeDetectorLike } from '../../lib/qrVideo';
 
 export type ConnectProtocol = 'walletconnect' | 'wizardconnect';
 
@@ -24,6 +25,7 @@ const emit = defineEmits<{
   (e: 'update:modelValue', value: ConnectProtocol): void;
   (e: 'update:uri', value: string): void;
   (e: 'pair'): void;
+  (e: 'paste'): void;
   (e: 'help'): void;
 }>();
 
@@ -42,16 +44,14 @@ const scanError = ref('');
 const videoEl = ref<HTMLVideoElement | null>(null);
 let stream: MediaStream | null = null;
 let raf = 0;
+const canvas = document.createElement('canvas');
+let lastFallbackScanAt = 0;
 
-// QR scanning uses the platform BarcodeDetector (Chrome/Android PWA, Capacitor WebView on Android).
-// Where it does not exist (older iOS WebViews) the paste field remains the way in.
-const canScan = typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
+const canScan = typeof window !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
 async function startScan() {
   scanError.value = '';
   try {
-    const Detector = (window as unknown as { BarcodeDetector: new (o: { formats: string[] }) => { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-    const detector = new Detector({ formats: ['qr_code'] });
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
     scanning.value = true;
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -59,11 +59,16 @@ async function startScan() {
     if (!video) return stopScan();
     video.srcObject = stream;
     await video.play();
+    const detector: BarcodeDetectorLike | null = nativeQrDetector();
     const tick = async () => {
       if (!scanning.value) return;
+      if (!detector && Date.now() - lastFallbackScanAt < 120) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      if (!detector) lastFallbackScanAt = Date.now();
       try {
-        const hits = await detector.detect(video);
-        const value = hits[0]?.rawValue;
+        const value = await detectQrVideoFrame(video, canvas, detector);
         if (value) {
           stopScan();
           emit('update:uri', value);
@@ -78,7 +83,11 @@ async function startScan() {
     raf = requestAnimationFrame(tick);
   } catch (error) {
     stopScan();
-    scanError.value = error instanceof Error ? error.message : 'Camera not available';
+    scanError.value = error instanceof Error && error.name === 'NotAllowedError'
+      ? 'Camera permission was denied. Allow camera access in Safari settings and try again.'
+      : error instanceof Error
+        ? error.message
+        : 'Camera not available';
   }
 }
 
@@ -119,12 +128,13 @@ onBeforeUnmount(stopScan);
       </p>
       <label for="wiz-uri-input" class="field-label">WizardConnect URI</label>
       <div class="wc-pair-row">
-        <input id="wiz-uri-input" ref="inputEl" :value="uri" placeholder="Paste URI (wiz://...)" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" :aria-invalid="!!error" @input="emit('update:uri', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('pair')" />
-        <button type="button" class="btn btn-primary" :disabled="disabled || !uri.trim()" @click="emit('pair')">Pair</button>
+        <input id="wiz-uri-input" ref="inputEl" :value="uri" placeholder="Paste a dApp connection link" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" :aria-invalid="!!error" @input="emit('update:uri', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('pair')" />
+        <button type="button" class="btn btn-ghost wc-paste-btn" @click="emit('paste')">Paste</button>
+        <button type="button" class="btn btn-primary" :disabled="disabled || !/^wiz/i.test(uri.trim())" @click="emit('pair')">Connect</button>
       </div>
-      <p v-if="clipboardFilled && !error" class="hint" role="status">Found a WizardConnect link on your clipboard. Check it, then tap Pair. Nothing connects until you approve.</p>
+      <p v-if="clipboardFilled && !error" class="hint" role="status">Connection link found on the clipboard. Review it, then tap Connect.</p>
       <p v-if="error" class="nostr-error" role="alert">{{ error }}</p>
-      <p class="wc-approval-note"><FontAwesomeIcon :icon="['fas', 'circle-info']" aria-hidden="true" /> Review and approve the connection request in Purze.</p>
+      <p class="wc-approval-note"><FontAwesomeIcon :icon="['fas', 'shield-halved']" aria-hidden="true" /> Connecting does not move funds. Every transaction requires your approval.</p>
       <div class="wc-connect-actions">
         <button v-if="canScan && !scanning" type="button" class="btn btn-ghost" :disabled="disabled" @click="startScan">Scan QR</button>
         <button v-if="scanning" type="button" class="btn btn-ghost" @click="stopScan">Stop scanning</button>

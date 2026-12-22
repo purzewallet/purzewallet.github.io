@@ -12,6 +12,28 @@
 const SPOT_FRACTION_DIGITS = 24n;
 const SPOT_SCALE = 10n ** SPOT_FRACTION_DIGITS;
 
+export interface PoolSpotPriceUpdate {
+  category: string;
+  price: string | null;
+  updatedAt: number;
+}
+
+type PoolSpotPriceListener = (update: PoolSpotPriceUpdate) => void;
+
+type LivePoolMonitor = {
+  category: string;
+  listeners: Set<PoolSpotPriceListener>;
+  feed: import('./cauldronPoolFeed').CauldronPoolFeed | null;
+  start: Promise<void>;
+  hasSnapshot: boolean;
+  price: string | null;
+  updatedAt: number;
+  poolSnapshot: {
+    pools: import('@cashlab/cauldron').PoolV0[];
+    exlab: import('@cashlab/cauldron/exchange-lab.js').default;
+  } | null;
+};
+
 export interface ReservePool {
   output: { amount: bigint; token?: { amount: bigint } | undefined };
 }
@@ -38,6 +60,93 @@ export function reserveSpotSatsPerUnit(pools: ReservePool[]): string | null {
 const PRICE_CACHE_TTL_MS = 5_000;
 const cache = new Map<string, { at: number; price: string | null }>();
 const inFlight = new Map<string, Promise<string | null>>();
+const liveMonitors = new Map<string, LivePoolMonitor>();
+
+function reportMonitorError(monitor: LivePoolMonitor, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`Cauldron pool monitor failed for ${monitor.category}:`, message);
+}
+
+function startLiveMonitor(category: string): LivePoolMonitor {
+  const monitor: LivePoolMonitor = {
+    category,
+    listeners: new Set(),
+    feed: null,
+    start: Promise.resolve(),
+    hasSnapshot: false,
+    price: null,
+    updatedAt: 0,
+    poolSnapshot: null,
+  };
+  monitor.start = (async () => {
+    const { openCauldronPoolFeed } = await import('./cauldronPoolFeed');
+    if (monitor.listeners.size === 0 || liveMonitors.get(category) !== monitor) return;
+    const feed = openCauldronPoolFeed(category, {
+      onPools: (pools) => {
+        if (liveMonitors.get(category) !== monitor || monitor.listeners.size === 0) return;
+        const price = reserveSpotSatsPerUnit(pools);
+        const updatedAt = Date.now();
+        monitor.hasSnapshot = true;
+        monitor.price = price;
+        monitor.updatedAt = updatedAt;
+        monitor.poolSnapshot = { pools, exlab: monitor.feed!.exlab };
+        cache.set(category, { at: updatedAt, price });
+        const update = { category, price, updatedAt };
+        for (const listener of monitor.listeners) listener(update);
+      },
+      onError: (message) => {
+        reportMonitorError(monitor, new Error(message));
+      },
+    });
+    monitor.feed = feed;
+    await feed.refresh();
+  })().catch((error) => {
+    reportMonitorError(monitor, error);
+  });
+  liveMonitors.set(category, monitor);
+  return monitor;
+}
+
+/**
+ * Keeps one shared push feed for a token while any caller is interested. Pool changes update the
+ * spot-price cache and notify consumers immediately; the existing price cache remains the fallback
+ * for callers without an active subscription.
+ */
+export function subscribePoolSpotPrice(category: string, listener: PoolSpotPriceListener): () => void {
+  if (!/^[0-9a-f]{64}$/i.test(category)) throw new Error('Invalid CashToken category');
+  const key = category.toLowerCase();
+  const monitor = liveMonitors.get(key) ?? startLiveMonitor(key);
+  monitor.listeners.add(listener);
+
+  if (monitor.hasSnapshot) {
+    listener({ category: key, price: monitor.price, updatedAt: monitor.updatedAt });
+  }
+
+  return () => {
+    monitor.listeners.delete(listener);
+    if (monitor.listeners.size > 0) return;
+    liveMonitors.delete(key);
+    monitor.feed?.close();
+  };
+}
+
+export function getLivePoolSnapshot(category: string, maxAgeMs = 2_000): {
+  pools: import('@cashlab/cauldron').PoolV0[];
+  exlab: import('@cashlab/cauldron/exchange-lab.js').default;
+} | null {
+  const monitor = liveMonitors.get(category.toLowerCase());
+  if (!monitor?.poolSnapshot || !monitor.feed?.connected || Date.now() - monitor.updatedAt > maxAgeMs) return null;
+  return monitor.poolSnapshot;
+}
+
+async function fetchFreshPoolSpotPrice(category: string): Promise<string | null> {
+  const [{ default: ExchangeLab }, { fetchCurrentPools }] = await Promise.all([
+    import('@cashlab/cauldron/exchange-lab.js'),
+    import('./cauldronLimitOrders'),
+  ]);
+  const pools = await fetchCurrentPools(category, new ExchangeLab());
+  return reserveSpotSatsPerUnit(pools);
+}
 
 /**
  * Current pool reserve price for a token (sats per smallest unit), or null when it has no active pool.
@@ -46,18 +155,23 @@ const inFlight = new Map<string, Promise<string | null>>();
 export async function fetchPoolSpotPriceText(category: string): Promise<string | null> {
   if (!/^[0-9a-f]{64}$/i.test(category)) throw new Error('Invalid CashToken category');
   const key = category.toLowerCase();
+  const live = liveMonitors.get(key);
+  if (live) {
+    await live.start;
+    if (live.hasSnapshot && live.feed?.connected && Date.now() - live.updatedAt < PRICE_CACHE_TTL_MS) {
+      return live.price;
+    }
+    if (live.feed && await live.feed.refresh()) {
+      if (live.hasSnapshot) return live.price;
+    }
+  }
   const cached = cache.get(key);
   if (cached && Date.now() - cached.at < PRICE_CACHE_TTL_MS) return cached.price;
   const pending = inFlight.get(key);
   if (pending) return pending;
 
   const request = (async () => {
-    const [{ default: ExchangeLab }, { fetchCurrentPools }] = await Promise.all([
-      import('@cashlab/cauldron/exchange-lab.js'),
-      import('./cauldronLimitOrders'),
-    ]);
-    const pools = await fetchCurrentPools(category, new ExchangeLab());
-    const price = reserveSpotSatsPerUnit(pools);
+    const price = await fetchFreshPoolSpotPrice(category);
     cache.set(key, { at: Date.now(), price });
     return price;
   })().finally(() => {

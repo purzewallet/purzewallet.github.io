@@ -55,6 +55,7 @@ It supports everyday wallet operations, HD and single-address wallets, CashToken
 - Simple and advanced settings modes
 - Light and dark interface themes
 - Configurable notifications
+- Token receive alerts resolve metadata before displaying symbols/names and decimal-adjusted amounts; unregistered tokens use a shortened category ID.
 - Optional live BCH price and allocation views
 - Sticky quick-action bar
 
@@ -143,6 +144,8 @@ The repository includes a GitHub Actions workflow that builds the Vite applicati
 The app can also be hosted on any static web host that serves `index.html` for the application entry point.
 
 ## Security
+
+**Purze is in beta and has not had an independent security audit.** Use small amounts.
 
 - Purze runs in the browser; core wallet actions do not require a separate application backend.
 - Wallet secrets and recovery phrases should be backed up securely outside the browser.

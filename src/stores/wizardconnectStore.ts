@@ -219,7 +219,11 @@ export function createWizardConnectStore(deps: WizardStoreDeps) {
     };
   }
 
+  // Sessions whose transport is being opened, so overlapping restores never open a second one.
+  const opening = new Set<string>();
+
   async function openTransport(session: WizardSession, wallet: WizardWalletContext) {
+    opening.add(session.id);
     const adapter = buildAdapter(wallet, session.salt);
     adapters.set(session.id, adapter);
     patchSession(session.id, { status: 'connecting', error: undefined });
@@ -233,6 +237,8 @@ export function createWizardConnectStore(deps: WizardStoreDeps) {
       transports.delete(session.id);
       patchSession(session.id, { status: 'error', error: error instanceof Error ? error.message : 'Connection failed' });
       throw error;
+    } finally {
+      opening.delete(session.id);
     }
   }
 
@@ -390,7 +396,7 @@ export function createWizardConnectStore(deps: WizardStoreDeps) {
     );
     await Promise.all(
       sessions.value
-        .filter((s) => s.walletName === wallet.walletName && !transports.has(s.id))
+        .filter((s) => s.walletName === wallet.walletName && !transports.has(s.id) && !opening.has(s.id))
         .map((s) => openTransport(s, wallet).catch(() => undefined)),
     );
   }

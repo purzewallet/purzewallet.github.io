@@ -15,9 +15,18 @@ export interface LimitOrder {
   status: LimitOrderStatus;
   createdAt: number;
   updatedAt: number;
+  /** Optional client-side expiration for manual orders. */
+  expiresAt?: number;
   lastPrice?: string;
   message?: string;
   transactionIds: string[];
+  /** Set when the order fills: the token amount (smallest units) and BCH (sats) that actually changed hands. */
+  filledTokenRaw?: string;
+  filledBchSats?: string;
+  /** Total miner fee of the transaction chain, when the fill was built by Purze. */
+  feeSats?: string;
+  /** Set on orders placed by Autopilot, so they can be told apart in the order list. */
+  autopilotRunId?: string;
 }
 
 /** 18 decimals so BCH-per-token prices of ultra-low-priced tokens (e.g. ~1e-13 BCH) keep several significant digits. */
@@ -219,4 +228,45 @@ export const SELL_MIN_FILL_PERCENT = 95n;
 
 export function isSellFillCloseEnough(filledSupply: bigint, requestedSupply: bigint): boolean {
   return filledSupply > 0n && filledSupply <= requestedSupply && filledSupply * 100n >= requestedSupply * SELL_MIN_FILL_PERCENT;
+}
+
+/**
+ * Largest amount in [1, maxAmount - 1] that passes, for splitting a sell that moves the price too far in one trade.
+ * A sell's average price only gets worse as it grows, so a binary search finds the boundary. Returns 0n when none passes.
+ */
+export function findLargestPassingAmount(maxAmount: bigint, passes: (amount: bigint) => boolean): bigint {
+  let low = 1n;
+  let high = maxAmount - 1n;
+  let best = 0n;
+  while (low <= high) {
+    const amount = (low + high) / 2n;
+    if (passes(amount)) {
+      best = amount;
+      low = amount + 1n;
+    } else {
+      high = amount - 1n;
+    }
+  }
+  return best;
+}
+
+/** Cauldron safe maximum: a trade's average price (pool fee included) may be at most 5% worse than the pool price. */
+export const MAX_PRICE_IMPACT_BPS = 500n;
+
+/** How much worse than the pool price the average is, in basis points, rounded up. Negative when it is better. */
+export function priceImpactBps(
+  side: LimitOrderSide,
+  supply: bigint,
+  demand: bigint,
+  poolSats: bigint,
+  poolTokens: bigint,
+): bigint {
+  if (supply <= 0n || demand <= 0n || poolSats <= 0n || poolTokens <= 0n) throw new Error('Trade and pool amounts must be positive');
+  const sats = side === 'buy' ? supply : demand;
+  const tokens = side === 'buy' ? demand : supply;
+  const atSpot = tokens * poolSats;
+  const actual = sats * poolTokens;
+  const worseBy = side === 'buy' ? actual - atSpot : atSpot - actual;
+  const scaled = worseBy * 10_000n;
+  return scaled > 0n ? (scaled + atSpot - 1n) / atSpot : scaled / atSpot;
 }

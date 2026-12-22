@@ -55,6 +55,10 @@ export class CauldronPoolFeed {
     private readonly handlers: PoolFeedHandlers,
   ) {}
 
+  get connected(): boolean {
+    return this.client !== null && !this.closed;
+  }
+
   /** Fetches a fresh pool snapshot. Resolves true on success, false after reporting an error. */
   refresh(): Promise<boolean> {
     if (this.closed) return Promise.resolve(false);

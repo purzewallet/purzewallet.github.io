@@ -28,6 +28,18 @@ export default defineConfig(async ({ mode }) => {
     },
     build: {
       target: 'esnext',
+      rollupOptions: {
+        output: {
+          // Stable vendor chunks: the big wallet libraries keep their cache entry across app-only deploys.
+          // Only packages the app always needs (or only loads on demand) are named, so nothing lazy turns eager.
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/mainnet-js/') || id.includes('/@bitauth/libauth/')) return 'vendor-bch';
+            if (id.includes('/lightweight-charts/')) return 'vendor-charts';
+            return undefined;
+          },
+        },
+      },
     },
   };
 });

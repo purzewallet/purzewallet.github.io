@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Quick in-app swap between BCH and any Cauldron token. Rates are Cauldron's pool rates and Purze
 // adds no fee. Pools are refreshed every few seconds and the quote is recomputed locally while typing.
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { HDWallet, Wallet } from 'mainnet-js';
 import AssetIcon from './AssetIcon.vue';
 import InfoHint from './InfoHint.vue';
-import { fetchCauldronTokens, type CauldronListedToken } from '../lib/defi/cauldronTokenList';
+import { fetchCauldronTokenMarket, fetchCauldronTokens, fetchCauldronTokensByIds, type CauldronListedToken } from '../lib/defi/cauldronTokenList';
 import { formatFixedDecimal, LIMIT_PRICE_DECIMALS, parseFixedDecimal } from '../lib/defi/limitOrderMath';
-import { compactDecimalText } from '../lib/format/compactNumber';
+import { compactDecimalText, groupThousands } from '../lib/format/compactNumber';
+import { forEachWithLimit } from '../lib/walletList';
 import type { CauldronPoolFeed, PoolSnapshot, SwapDirection, SwapEditedSide, SwapQuote, SwapGuard } from '../lib/defi/cauldronSwap';
 
 export type SwapToken = {
@@ -15,18 +16,28 @@ export type SwapToken = {
   name: string;
   symbol?: string;
   decimals: number;
+  /** Spendable balance: what is held minus whatever open orders and grids have locked. */
   balanceRaw: bigint;
+  /** Amount locked by open limit orders and Auto Spot Grids (not included in balanceRaw). */
+  lockedRaw?: bigint;
   iconUri?: string;
 };
 
 const props = defineProps<{
   wallet: Wallet | HDWallet;
   walletAddress: string;
+  /** Spendable BCH: the wallet balance minus whatever open orders and grids have locked. */
   bchBalanceSats: bigint;
+  lockedBchSats?: bigint;
+  /** Experimental Guanaco swaps (Settings, Advanced mode). Off: no Guanaco request is made and nothing Guanaco shows. */
+  guanacoEnabled?: boolean;
   bchUsdRate: number | null;
   tokens: SwapToken[];
   initialCategory?: string;
   indexerUrl: string;
+  loadTokenMeta: (category: string) => Promise<{ name: string; symbol?: string; decimals?: number }>;
+  tokenIcon: (category: string) => string | undefined;
+  tokenIconError: (event: Event, category: string) => void;
   resolveToken: (listed: { category: string; name: string; symbol?: string; decimals?: number }) => Promise<SwapToken | null>;
   txUrl: (txid: string) => string;
   canBroadcast: () => boolean;
@@ -88,8 +99,38 @@ const swapError = ref('');
 const swapNotice = ref('');
 const resultTxIds = ref<string[]>([]);
 const resultText = ref('');
+const resultNote = ref('');
 
 let swapModule: typeof import('../lib/defi/cauldronSwap') | null = null;
+
+// Guanaco pools, shown as an indicative price only. Swaps still run on Cauldron. Any failure just hides the row.
+type GuanacoLib = typeof import('../lib/defi/guanaco');
+const guanacoLib = shallowRef<GuanacoLib | null>(null);
+const guanacoOnlyLib = shallowRef<typeof import('../lib/defi/guanacoOnlyQuote') | null>(null);
+const guanacoPools = shallowRef<Awaited<ReturnType<GuanacoLib['fetchGuanacoPools']>> | null>(null);
+
+async function ensureGuanaco() {
+  if (!props.guanacoEnabled) return;
+  try {
+    const lib = await import('../lib/defi/guanaco');
+    const pools = await lib.fetchGuanacoPools();
+    const onlyLib = await import('../lib/defi/guanacoOnlyQuote');
+    if (unmounted) return;
+    guanacoOnlyLib.value = onlyLib;
+    guanacoLib.value = lib;
+    guanacoPools.value = pools;
+  } catch {
+    guanacoPools.value = null;
+  }
+}
+
+watch(
+  () => token.value?.category,
+  (category) => {
+    if (category) void ensureGuanaco();
+  },
+  { immediate: true },
+);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
 let feed: CauldronPoolFeed | null = null;
@@ -130,7 +171,23 @@ const typedParse = computed<{ raw: bigint | null; error: string }>(() => {
   }
 });
 
+// A token with Guanaco pools but no Cauldron pool is quoted by the separate Guanaco-only function.
+const guanacoOnly = computed(() => {
+  const snap = snapshot.value;
+  const tok = token.value;
+  const pools = guanacoPools.value;
+  return Boolean(tok && snap && snap.category === tok.category && snap.pools.length === 0 && pools?.some((pool) => pool.verified && pool.category === tok.category));
+});
+
 const quoteResult = computed(() => {
+  if (guanacoOnly.value) {
+    const lib = guanacoOnlyLib.value;
+    const tok = token.value;
+    const raw = typedParse.value.raw;
+    const pools = guanacoPools.value;
+    if (!lib || !tok || raw === null || !pools) return null;
+    return lib.quoteGuanacoOnly({ pools, category: tok.category, decimals: tok.decimals, direction: direction.value, edited: edited.value, amountRaw: raw });
+  }
   const snap = snapshot.value;
   const tok = token.value;
   const raw = typedParse.value.raw;
@@ -149,18 +206,35 @@ const receiveDisplay = computed(() => {
 });
 
 const payBalanceRaw = computed(() => (direction.value === 'buy' ? props.bchBalanceSats : heldBalanceRaw.value));
-const payBalanceText = computed(() => formatFixedDecimal(payBalanceRaw.value, payDecimals.value));
+const payBalanceText = computed(() => groupThousands(formatFixedDecimal(payBalanceRaw.value, payDecimals.value)));
+const payLockedRaw = computed(() => (direction.value === 'buy'
+  ? props.lockedBchSats ?? 0n
+  : props.tokens.find((item) => item.category === token.value?.category)?.lockedRaw ?? 0n));
+const payLockedText = computed(() => groupThousands(formatFixedDecimal(payLockedRaw.value, payDecimals.value)));
+
+// A typed sell amount can be larger than what the pools can take in one trade. The quote then covers less,
+// and the rest would stay in the wallet, so say so before the person confirms.
+const partialSellNote = computed(() => {
+  const q = quote.value;
+  const typed = typedParse.value.raw;
+  if (!q || typed === null || edited.value !== 'pay' || direction.value !== 'sell') return '';
+  if (q.supplyRaw >= typed) return '';
+  const left = typed - q.supplyRaw;
+  return `This swap sells ${groupThousands(formatFixedDecimal(q.supplyRaw, payDecimals.value))} ${tokenLabel.value}. ${groupThousands(formatFixedDecimal(left, payDecimals.value))} ${tokenLabel.value} would stay in your wallet.`;
+});
 
 const blocker = computed(() => {
   if (!token.value) return 'Choose a token';
   if (typedParse.value.error) return typedParse.value.error;
   if (typedParse.value.raw === null) return 'Enter an amount';
   if (!snapshot.value) return isLoadingPools.value ? 'Loading live rates…' : 'Rates unavailable';
+  if (guanacoOnly.value && !guanacoOnlyLib.value) return 'Loading Guanaco rates…';
   if (quoteResult.value?.kind === 'unavailable') return quoteResult.value.message;
   const q = quote.value;
   if (!q) return 'Getting quote…';
   const needed = direction.value === 'buy' ? q.supplyRaw + BCH_FEE_RESERVE_SATS : q.supplyRaw;
   if (needed > payBalanceRaw.value) {
+    if (payLockedRaw.value > 0n) return `Not enough unlocked ${payLabel.value} (${payLockedText.value} is locked in orders & grids)`;
     return direction.value === 'buy' ? 'Not enough BCH (a little is kept for the network fee)' : `Not enough ${tokenLabel.value}`;
   }
   return '';
@@ -184,6 +258,176 @@ const spotRateText = computed(() => {
   const usdPart = usd !== null && Number.isFinite(usd) && usd > 0 ? ` ($${compactDecimalText(usd.toFixed(LIMIT_PRICE_DECIMALS), RATE_SIGNIFICANT_DIGITS)})` : '';
   return `1 ${tokenLabel.value} = ${compactDecimalText(bchText, RATE_SIGNIFICANT_DIGITS)} BCH${usdPart}`;
 });
+
+// What Guanaco's best pool would pay for this same amount, from its published pool rules.
+const guanacoRouteInfo = computed(() => {
+  const tok = token.value;
+  const q = quote.value;
+  const lib = guanacoLib.value;
+  const pools = guanacoPools.value;
+  if (guanacoOnly.value && tok && q && lib && pools && q.demandRaw > 0n) {
+    const only = lib.bestGuanacoQuote(pools, tok.category, direction.value, q.supplyRaw);
+    return only ? { route: only, diffBps: 0 } : null;
+  }
+  if (!tok || !q || q.spotPriceBchScaled === null || !lib || !pools || q.demandRaw <= 0n) return null;
+  if (!lib.compareGuanacoSpot(pools, tok.category, tok.decimals, q.spotPriceBchScaled)) return null;
+  const route = lib.bestGuanacoQuote(pools, tok.category, direction.value, q.supplyRaw);
+  if (!route) return null;
+  return { route, diffBps: Number(((route.demandRaw - q.demandRaw) * 10_000n) / q.demandRaw) };
+});
+
+const guanacoText = computed(() => {
+  const tok = token.value;
+  const q = quote.value;
+  const lib = guanacoLib.value;
+  const pools = guanacoPools.value;
+  if (guanacoOnly.value || !tok || !q || q.spotPriceBchScaled === null || !lib || !pools) return '';
+  const found = lib.compareGuanacoSpot(pools, tok.category, tok.decimals, q.spotPriceBchScaled);
+  if (!found) return '';
+  const info = guanacoRouteInfo.value;
+  if (info) {
+    const receiveText = groupThousands(formatFixedDecimal(info.route.demandRaw, receiveDecimals.value));
+    const receiveLabel = direction.value === 'buy' ? tokenLabel.value : 'BCH';
+    const routeGap = Math.abs(info.diffBps) / 100;
+    const routeVersus = routeGap < 0.05 ? 'same as Cauldron' : `${routeGap.toFixed(routeGap < 10 ? 1 : 0)}% ${info.diffBps > 0 ? 'more' : 'less'}`;
+    return `${receiveText} ${receiveLabel} · ${routeVersus}`;
+  }
+  const price = compactDecimalText(formatFixedDecimal(found.priceBchScaled, LIMIT_PRICE_DECIMALS), RATE_SIGNIFICANT_DIGITS);
+  const gap = Math.abs(found.diffBps) / 100;
+  const versus = found.diffBps === 0 || gap < 0.05 ? 'same as Cauldron' : `${gap.toFixed(gap < 10 ? 1 : 0)}% ${found.diffBps < 0 ? 'lower' : 'higher'}`;
+  return `${price} BCH · ${versus}`;
+});
+
+// Preview only: builds and signs the Guanaco transaction and checks it, but never sends it.
+const guanacoPreviewBusy = ref(false);
+const guanacoPreviewError = ref('');
+const guanacoPreviewLines = ref<string[]>([]);
+type PreparedGuanaco = Awaited<ReturnType<(typeof import('../lib/defi/guanacoSwap'))['prepareGuanacoSwap']>>;
+const guanacoPrepared = shallowRef<PreparedGuanaco | null>(null);
+const guanacoArmed = ref(false);
+const guanacoSending = ref(false);
+const guanacoSentTxid = ref('');
+let guanacoArmTimer: ReturnType<typeof setTimeout> | null = null;
+
+const swapVenue = ref<'cauldron' | 'guanaco'>('cauldron');
+const guanacoSelected = computed(() => (swapVenue.value === 'guanaco' || guanacoOnly.value) && guanacoRouteInfo.value !== null);
+const guanacoGainText = computed(() => {
+  const info = guanacoRouteInfo.value;
+  return info && info.diffBps > 0 ? `+${(info.diffBps / 100).toFixed(info.diffBps >= 1000 ? 0 : 1)}%` : '';
+});
+const guanacoBusy = computed(() => guanacoPreviewBusy.value || guanacoSending.value || isSwapping.value);
+const guanacoPrimaryLabel = computed(() => {
+  if (guanacoSending.value) return 'Sending…';
+  if (guanacoPreviewBusy.value) return 'Checking…';
+  if (guanacoArmed.value) return 'Tap again to confirm';
+  return guanacoPrepared.value ? 'Send on Guanaco' : 'Review on Guanaco';
+});
+watch(
+  () => guanacoRouteInfo.value?.diffBps,
+  (diff) => {
+    if (diff === undefined || diff <= 0) swapVenue.value = 'cauldron';
+  },
+);
+function guanacoPrimary() {
+  if (guanacoPrepared.value) void sendGuanaco();
+  else void previewGuanaco();
+}
+
+function disarmGuanaco() {
+  guanacoArmed.value = false;
+  if (guanacoArmTimer) clearTimeout(guanacoArmTimer);
+  guanacoArmTimer = null;
+}
+
+watch(
+  () => [token.value?.category, quote.value?.supplyRaw, direction.value, swapVenue.value] as const,
+  () => {
+    guanacoPreviewLines.value = [];
+    guanacoPreviewError.value = '';
+    guanacoPrepared.value = null;
+    guanacoSentTxid.value = '';
+    disarmGuanaco();
+  },
+);
+
+/** Two taps: the first arms the button, the second sends. The swap is rebuilt from fresh chain data right before sending. */
+async function sendGuanaco() {
+  const prepared = guanacoPrepared.value;
+  const info = guanacoRouteInfo.value;
+  if (!prepared || !info || guanacoSending.value || isSwapping.value) return;
+  if (!guanacoArmed.value) {
+    guanacoArmed.value = true;
+    guanacoArmTimer = setTimeout(disarmGuanaco, 6000);
+    return;
+  }
+  disarmGuanaco();
+  guanacoSending.value = true;
+  guanacoPreviewError.value = '';
+  const walletAtStart = props.wallet;
+  try {
+    const mod = await import('../lib/defi/guanacoSwap');
+    const shown = prepared.plan.summary;
+    const minDemandRaw = (shown.demandRaw * (10_000n - slippageBps.value)) / 10_000n;
+    const fresh = await mod.prepareGuanacoSwap({
+      wallet: props.wallet,
+      walletAddress: props.walletAddress,
+      pool: info.route.pool,
+      direction: direction.value,
+      supplyRaw: shown.supplyRaw,
+      minDemandRaw,
+    });
+    if (unmounted || props.wallet !== walletAtStart || !props.canBroadcast()) {
+      throw new Error('This wallet or tab is no longer active. Nothing was sent.');
+    }
+    const txid = await mod.submitGuanacoSwap(props.wallet, fresh);
+    guanacoSentTxid.value = txid;
+    guanacoPrepared.value = null;
+    guanacoPreviewLines.value = [];
+    guanacoLib.value?.resetGuanacoCache();
+    emit('done');
+  } catch (error) {
+    if (!unmounted) guanacoPreviewError.value = error instanceof Error ? error.message : 'The Guanaco swap could not be sent';
+  } finally {
+    guanacoSending.value = false;
+  }
+}
+
+async function previewGuanaco() {
+  const info = guanacoRouteInfo.value;
+  const q = quote.value;
+  if (!info || !q || isSwapping.value || guanacoPreviewBusy.value || guanacoSending.value) return;
+  guanacoPreviewBusy.value = true;
+  guanacoPreviewError.value = '';
+  guanacoPreviewLines.value = [];
+  guanacoPrepared.value = null;
+  guanacoSentTxid.value = '';
+  disarmGuanaco();
+  try {
+    const mod = await import('../lib/defi/guanacoSwap');
+    const prepared = await mod.prepareGuanacoSwap({
+      wallet: props.wallet,
+      walletAddress: props.walletAddress,
+      pool: info.route.pool,
+      direction: direction.value,
+      supplyRaw: q.supplyRaw,
+    });
+    if (unmounted) return;
+    guanacoPrepared.value = prepared;
+    const summary = prepared.plan.summary;
+    const payLabel = direction.value === 'buy' ? 'BCH' : tokenLabel.value;
+    const getLabel = direction.value === 'buy' ? tokenLabel.value : 'BCH';
+    guanacoPreviewLines.value = [
+      `Pay ${groupThousands(formatFixedDecimal(summary.supplyRaw, payDecimals.value))} ${payLabel}`,
+      `Receive ${groupThousands(formatFixedDecimal(summary.demandRaw, receiveDecimals.value))} ${getLabel}`,
+      `Network fee ${summary.minerFeeSats.toString()} sats · pool fee ${info.route.feeLabel}`,
+      `Rate protection ${(Number(slippageBps.value) / 100).toString()}%. Not sent yet.`,
+    ];
+  } catch (error) {
+    if (!unmounted) guanacoPreviewError.value = error instanceof Error ? error.message : 'Could not prepare the Guanaco swap';
+  } finally {
+    guanacoPreviewBusy.value = false;
+  }
+}
 
 /** Gap between the pool price (Rate) and the average price you get (Avg. rate), as a percentage. Includes the pool fee. */
 function gapPercentText(q: SwapQuote, dir: SwapDirection): string {
@@ -345,6 +589,7 @@ async function refreshFeed() {
   } finally {
     if (feed === active) isLoadingPools.value = false;
   }
+  if (guanacoOnly.value) void ensureGuanaco();
 }
 
 function nextRefreshDelay(): number | null {
@@ -466,6 +711,155 @@ const pickerMarketRows = computed(() => {
   return pickerResults.value.filter((item) => !held.has(item.category));
 });
 
+// Tokens that have a Guanaco pool, for the picker. Names come from the Cauldron indexer when it knows the token.
+const guanacoMeta = shallowRef<Map<string, { listed: CauldronListedToken; onCauldron: boolean }>>(new Map());
+const guanacoPickerRows = computed(() => {
+  const pools = guanacoPools.value;
+  if (!pools || view.value !== 'picker') return [];
+  const query = pickerQueryNormalized.value;
+  const skip = new Set([...props.tokens.map((item) => item.category), ...pickerResults.value.map((item) => item.category)]);
+  const depth = new Map<string, bigint>();
+  for (const pool of pools) {
+    if (pool.verified && !skip.has(pool.category)) depth.set(pool.category, (depth.get(pool.category) ?? 0n) + pool.bchSats);
+  }
+  return [...depth.entries()]
+    .map(([category, sats]) => {
+      const meta = guanacoMeta.value.get(category);
+      const listed: CauldronListedToken = meta?.listed ?? { category, name: `Token ${category.slice(0, 8)}` };
+      return { listed, known: meta?.onCauldron === true, depthText: groupThousands(formatFixedDecimal(sats, 8)), sats };
+    })
+    .filter((row) => !query
+      || row.listed.name.toLowerCase().includes(query)
+      || (row.listed.symbol ?? '').toLowerCase().includes(query)
+      || row.listed.category.startsWith(query))
+    .sort((a, b) => (a.sats > b.sats ? -1 : a.sats < b.sats ? 1 : 0))
+    .slice(0, query ? 60 : 30);
+});
+
+watch(
+  () => [view.value, guanacoPools.value] as const,
+  async ([currentView, pools]) => {
+    if (currentView !== 'picker' || !pools) return;
+    const byDepth = new Map<string, bigint>();
+    for (const pool of pools) if (pool.verified) byDepth.set(pool.category, (byDepth.get(pool.category) ?? 0n) + pool.bchSats);
+    const wanted = [...byDepth.entries()]
+      .sort((x, y) => (x[1] > y[1] ? -1 : x[1] < y[1] ? 1 : 0))
+      .map(([category]) => category)
+      .filter((id) => !guanacoMeta.value.has(id))
+      .slice(0, 120);
+    if (wanted.length === 0) return;
+    try {
+      const next = new Map(guanacoMeta.value);
+      for (const item of await fetchCauldronTokensByIds(props.indexerUrl, wanted)) next.set(item.category, { listed: item, onCauldron: true });
+      if (unmounted) return;
+      guanacoMeta.value = new Map(next);
+      // Tokens only on Guanaco: take names from the same registry the wallet uses for held tokens.
+      const unnamed = wanted.filter((id) => !next.has(id));
+      if (unnamed.length === 0) return;
+      const { fetchBcmrTokenInfo } = await import('../lib/defi/guanacoTokenNames');
+      for (const info of await fetchBcmrTokenInfo(unnamed)) next.set(info.category, { listed: info, onCauldron: false });
+      if (!unmounted) guanacoMeta.value = new Map(next);
+    } catch {
+      // names are optional; rows fall back to the token id
+    }
+  },
+);
+
+// Price (sats per smallest unit) and BCH locked for picker rows. The list itself can lack both.
+const pickerPrices = shallowRef<Map<string, number>>(new Map());
+const pickerLocked = shallowRef<Map<string, number>>(new Map());
+
+const PICKER_PAGE_SIZE = 50;
+const pickerOffset = ref(0);
+const pickerHasMore = ref(false);
+const isLoadingMore = ref(false);
+
+/** Adds icons, names, prices and BCH locked. Each part is optional, so a failure just leaves it blank. */
+async function enrichPickerResults(page: CauldronListedToken[], requestId: number, signal: AbortSignal) {
+  const stale = () => unmounted || requestId !== pickerRequestId || signal.aborted;
+
+  // Icons and names, in parallel with prices so neither waits for the other.
+  const details = forEachWithLimit(page, 5, async (item) => {
+    if (stale()) return;
+    const meta = await props.loadTokenMeta(item.category);
+    // The placeholder name means the lookup failed, and its decimals are not real.
+    if (stale() || meta.name === `Token ${item.category.slice(0, 8)}`) return;
+    pickerResults.value = pickerResults.value.map((row) => (row.category !== item.category ? row : {
+      ...row,
+      name: row.name.startsWith('Token ') ? meta.name : row.name,
+      symbol: row.symbol ?? meta.symbol,
+      decimals: row.decimals ?? meta.decimals,
+    }));
+  });
+
+  const prices = forEachWithLimit(page, 4, async (item) => {
+    if (stale()) return;
+    try {
+      const market = () => fetchCauldronTokenMarket(props.indexerUrl, item.category, Date.now() / 1000, signal);
+      let { priceSats } = await market();
+      if (priceSats === null && !stale()) {
+        // One retry: a busy indexer can refuse a request in a long run of them.
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        ({ priceSats } = await market());
+      }
+      if (priceSats !== null && !stale()) pickerPrices.value = new Map(pickerPrices.value).set(item.category, priceSats);
+      if (item.tvlSats === undefined && !stale()) {
+        const response = await fetch(`${props.indexerUrl}/valuelocked/${item.category}`, { signal });
+        const sats = response.ok ? Number(((await response.json()) as { satoshis?: unknown }).satoshis) : NaN;
+        if (Number.isFinite(sats) && !stale()) pickerLocked.value = new Map(pickerLocked.value).set(item.category, sats);
+      }
+    } catch {
+      // This row shows without it.
+    }
+  });
+
+  await Promise.all([details, prices]);
+}
+
+async function loadMorePickerResults() {
+  const controller = pickerAbort;
+  if (!controller || isLoadingMore.value) return;
+  const requestId = pickerRequestId;
+  isLoadingMore.value = true;
+  pickerError.value = '';
+  try {
+    const page = await fetchCauldronTokens(props.indexerUrl, {
+      query: pickerQuery.value,
+      limit: PICKER_PAGE_SIZE,
+      offset: pickerOffset.value,
+      signal: controller.signal,
+    });
+    if (requestId !== pickerRequestId) return;
+    const have = new Set(pickerResults.value.map((row) => row.category));
+    const added = page.filter((row) => !have.has(row.category));
+    pickerResults.value = [...pickerResults.value, ...added];
+    pickerOffset.value += PICKER_PAGE_SIZE;
+    // Stop on a short page, or one that brought nothing new.
+    pickerHasMore.value = added.length > 0 && page.length >= PICKER_PAGE_SIZE;
+    void enrichPickerResults(added, requestId, controller.signal).catch(() => undefined);
+  } catch (error) {
+    if (requestId === pickerRequestId) pickerError.value = `Could not load more tokens: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    isLoadingMore.value = false;
+  }
+}
+
+/** BCH per whole token. Blank until the decimals are known, so a price is never off by powers of ten. */
+function pickerPriceText(item: CauldronListedToken): string {
+  const sats = pickerPrices.value.get(item.category);
+  if (sats === undefined || item.decimals === undefined) return '';
+  const bch = (sats * 10 ** item.decimals) / 1e8;
+  const text = bch.toFixed(12).replace(/\.?0+$/, '');
+  return text === '0' ? '' : `${compactDecimalText(text)} BCH`;
+}
+
+function pickerLiquidityText(item: CauldronListedToken): string {
+  const sats = item.tvlSats ?? pickerLocked.value.get(item.category);
+  if (sats === undefined) return '';
+  const bch = (sats / 1e8).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return item.tvlSats !== undefined ? `TVL ${bch} BCH` : `${bch} BCH locked`;
+}
+
 async function loadPickerResults() {
   const requestId = ++pickerRequestId;
   pickerAbort?.abort();
@@ -473,15 +867,20 @@ async function loadPickerResults() {
   pickerAbort = controller;
   const timeout = setTimeout(() => controller.abort(), 10_000);
   isLoadingPicker.value = true;
+  pickerHasMore.value = false;
   pickerError.value = '';
   try {
     const results = await fetchCauldronTokens(props.indexerUrl, {
       query: pickerQuery.value,
-      limit: pickerQuery.value.trim() ? undefined : 30,
+      limit: PICKER_PAGE_SIZE,
       signal: controller.signal,
     });
     if (requestId !== pickerRequestId) return;
     pickerResults.value = results;
+    pickerOffset.value = PICKER_PAGE_SIZE;
+    pickerHasMore.value = results.length >= PICKER_PAGE_SIZE;
+    // Not awaited: the list shows at once and the details arrive row by row.
+    void enrichPickerResults(results, requestId, controller.signal).catch(() => undefined);
   } catch (error) {
     if (requestId !== pickerRequestId) return;
     pickerResults.value = [];
@@ -505,6 +904,7 @@ function openPicker() {
   pickerError.value = '';
   view.value = 'picker';
   void loadPickerResults();
+  if (!guanacoPools.value) void ensureGuanaco();
 }
 
 function closePicker() {
@@ -554,20 +954,20 @@ function reviewSwap() {
 
 const frozenPayText = computed(() => {
   const f = frozen.value;
-  return f ? formatFixedDecimal(f.quote.supplyRaw, f.direction === 'buy' ? 8 : f.token.decimals) : '';
+  return f ? groupThousands(formatFixedDecimal(f.quote.supplyRaw, f.direction === 'buy' ? 8 : f.token.decimals)) : '';
 });
 const frozenReceiveText = computed(() => {
   const f = frozen.value;
-  return f ? formatFixedDecimal(f.quote.demandRaw, f.direction === 'buy' ? f.token.decimals : 8) : '';
+  return f ? groupThousands(formatFixedDecimal(f.quote.demandRaw, f.direction === 'buy' ? f.token.decimals : 8)) : '';
 });
 const frozenWorstCaseText = computed(() => {
   const f = frozen.value;
   if (!f) return '';
   if (f.guard.minDemandRaw !== undefined) {
-    return `Receive at least ${formatFixedDecimal(f.guard.minDemandRaw, f.direction === 'buy' ? f.token.decimals : 8)} ${f.direction === 'buy' ? (f.token.symbol || f.token.name) : 'BCH'}`;
+    return `Receive at least ${groupThousands(formatFixedDecimal(f.guard.minDemandRaw, f.direction === 'buy' ? f.token.decimals : 8))} ${f.direction === 'buy' ? (f.token.symbol || f.token.name) : 'BCH'}`;
   }
   if (f.guard.maxSupplyRaw !== undefined) {
-    return `Pay at most ${formatFixedDecimal(f.guard.maxSupplyRaw, f.direction === 'buy' ? 8 : f.token.decimals)} ${f.direction === 'buy' ? 'BCH' : (f.token.symbol || f.token.name)}`;
+    return `Pay at most ${groupThousands(formatFixedDecimal(f.guard.maxSupplyRaw, f.direction === 'buy' ? 8 : f.token.decimals))} ${f.direction === 'buy' ? 'BCH' : (f.token.symbol || f.token.name)}`;
   }
   return '';
 });
@@ -610,8 +1010,11 @@ async function confirmSwap() {
     const payDec = f.direction === 'buy' ? 8 : f.token.decimals;
     const getDec = f.direction === 'buy' ? f.token.decimals : 8;
     const tokenName = f.token.symbol || f.token.name;
-    resultText.value = `Swapped ${formatFixedDecimal(spent, payDec)} ${f.direction === 'buy' ? 'BCH' : tokenName} for ${formatFixedDecimal(got, getDec)} ${f.direction === 'buy' ? tokenName : 'BCH'}`;
+    resultText.value = `Swapped ${groupThousands(formatFixedDecimal(spent, payDec))} ${f.direction === 'buy' ? 'BCH' : tokenName} for ${groupThousands(formatFixedDecimal(got, getDec))} ${f.direction === 'buy' ? tokenName : 'BCH'}`;
     resultTxIds.value = result.transactionIds;
+    resultNote.value = f.direction === 'sell' && f.edited === 'pay' && spent < f.amountRaw
+      ? `${groupThousands(formatFixedDecimal(f.amountRaw - spent, f.token.decimals))} ${tokenName} was not sold because the pools could not take it in this trade. Swap again to sell the rest.`
+      : '';
     frozen.value = null;
     payText.value = '';
     receiveText.value = '';
@@ -636,6 +1039,7 @@ async function confirmSwap() {
 function newSwap() {
   resultTxIds.value = [];
   resultText.value = '';
+  resultNote.value = '';
   clearMessages();
   view.value = 'swap';
   touch();
@@ -687,7 +1091,7 @@ onBeforeUnmount(() => {
       <div class="sheet-head">
         <div>
           <h2 class="sheet-title">Swap</h2>
-          <p class="sheet-sub">Live Cauldron rates. Purze adds no fee.</p>
+          <p class="sheet-sub">{{ guanacoOnly ? 'Live Guanaco rates. Purze adds no fee.' : 'Live Cauldron rates. Purze adds no fee.' }}</p>
         </div>
         <button type="button" class="sheet-close" aria-label="Close swap" :disabled="isSwapping" @click="requestClose">
           <FontAwesomeIcon :icon="['fas', 'xmark']" />
@@ -710,7 +1114,7 @@ onBeforeUnmount(() => {
                   <AssetIcon :uri="item.iconUri" :alt="`${item.name} icon`" :visible="true" />
                   <span class="asset-main">
                     <span class="asset-name">{{ item.name }}</span>
-                    <span class="asset-sub">{{ item.symbol || `${item.category.slice(0, 8)}…` }} · {{ formatFixedDecimal(item.balanceRaw, item.decimals) }}</span>
+                    <span class="asset-sub">{{ item.symbol || `${item.category.slice(0, 8)}…` }} · {{ groupThousands(formatFixedDecimal(item.balanceRaw, item.decimals)) }}</span>
                   </span>
                 </button>
               </li>
@@ -727,14 +1131,36 @@ onBeforeUnmount(() => {
           <ul v-else class="manage-list">
             <li v-for="item in pickerMarketRows" :key="`swap-market-${item.category}`" class="manage-row">
               <button type="button" class="manage-row-main" :disabled="!!pickerPreparing" @click="pickMarketToken(item)">
-                <AssetIcon :alt="`${item.name} icon`" :visible="false" />
+                <AssetIcon :alt="`${item.name} icon`" :uri="tokenIcon(item.category)" :visible="!!tokenIcon(item.category)" @icon-error="tokenIconError($event, item.category)" />
                 <span class="asset-main">
                   <span class="asset-name">{{ item.name }}</span>
                   <span class="asset-sub">{{ pickerPreparing === item.category ? 'Checking token details…' : (item.symbol || `${item.category.slice(0, 8)}…`) }}</span>
                 </span>
+                <span class="picker-market">
+                  <span>{{ pickerPriceText(item) }}</span>
+                  <span class="asset-sub">{{ pickerLiquidityText(item) }}</span>
+                </span>
               </button>
             </li>
           </ul>
+          <button v-if="pickerHasMore" type="button" class="btn btn-ghost btn-block" :disabled="isLoadingMore" @click="loadMorePickerResults">
+            {{ isLoadingMore ? 'Loading…' : 'Load more tokens' }}
+          </button>
+
+          <template v-if="guanacoPickerRows.length">
+            <h3 class="section-heading">On Guanaco</h3>
+            <ul class="manage-list">
+              <li v-for="row in guanacoPickerRows" :key="`swap-guanaco-${row.listed.category}`" class="manage-row">
+                <button type="button" class="manage-row-main" :disabled="!!pickerPreparing" @click="pickMarketToken(row.listed)">
+                  <AssetIcon :alt="`${row.listed.name} icon`" :uri="tokenIcon(row.listed.category)" :visible="!!tokenIcon(row.listed.category)" @icon-error="tokenIconError($event, row.listed.category)" />
+                  <span class="asset-main">
+                    <span class="asset-name">{{ row.listed.name }}</span>
+                    <span class="asset-sub">{{ pickerPreparing === row.listed.category ? 'Checking token details…' : `${row.listed.symbol || `${row.listed.category.slice(0, 8)}…`} · ${row.depthText} BCH${row.known ? '' : ' · Guanaco only'}` }}</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </template>
 
           <button v-if="token" type="button" class="btn btn-ghost" @click="closePicker">Back</button>
         </template>
@@ -776,6 +1202,7 @@ onBeforeUnmount(() => {
           <div class="swap-done" role="status">
             <FontAwesomeIcon :icon="['fas', 'circle-check']" class="swap-done-icon" />
             <strong>{{ resultText }}</strong>
+            <span v-if="resultNote" class="hint">{{ resultNote }}</span>
             <span class="hint">Broadcast to the network. Your balance updates as soon as it is seen.</span>
             <span class="swap-links">
               <a v-for="txid in resultTxIds" :key="txid" class="cex-link" :href="txUrl(txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
@@ -796,6 +1223,10 @@ onBeforeUnmount(() => {
                 Balance {{ payBalanceText }}
                 <button type="button" class="link-btn" @click="setMax">Max</button>
               </span>
+            </div>
+ <div v-if="partialSellNote" class="swap-muted">{{ partialSellNote }}</div>
+            <div v-if="payLockedRaw > 0n" class="swap-muted" :title="'Locked by open limit orders and Auto Spot Grids. Cancel or stop them to use it here.'">
+              {{ payLockedText }} {{ payLabel }} locked in orders &amp; grids
             </div>
             <div class="swap-box-main">
               <input id="swap-pay" class="swap-amount" :value="payDisplay" inputmode="decimal" autocomplete="off" placeholder="0" :disabled="!token || isSwapping" @input="onPayInput" />
@@ -850,12 +1281,25 @@ onBeforeUnmount(() => {
               <span class="swap-muted">Price impact + fee</span>
               <span :class="{ 'swap-warn': isHighImpact }">{{ impactPercentText }}</span>
             </div>
+            <div v-if="guanacoText" class="swap-summary-row">
+              <span class="swap-muted" title="What this same amount would get from Guanaco's best pool for this token, using Guanaco's published pool rules, before network fees. For comparison only: your swap still runs on Cauldron.">On Guanaco</span>
+              <span>{{ guanacoText }}</span>
+            </div>
+            <p v-for="line in guanacoPreviewLines" :key="line" class="swap-muted guanaco-preview-line">{{ line }}</p>
+            <p v-if="guanacoPreviewError" class="swap-warn guanaco-preview-line" role="alert">{{ guanacoPreviewError }}</p>
+            <p v-if="guanacoSentTxid" class="swap-muted guanaco-preview-line">Sent. <a class="cex-link" :href="txUrl(guanacoSentTxid)" target="_blank" rel="noopener noreferrer">{{ guanacoSentTxid.slice(0, 8) }}…{{ guanacoSentTxid.slice(-6) }}</a></p>
           </div>
-          <InfoHint v-if="quote" class="swap-rate-note" title="Why Rate and Avg. rate differ">
+          <InfoHint v-if="quote && !guanacoOnly" class="swap-rate-note" title="Why Rate and Avg. rate differ">
             {{ rateExplanation }}
             Rate is the pools' price before your trade, with no fee applied. Avg. rate is what your whole amount actually trades at, so it is always a little worse. The gap has two parts: the pools' trading fee (about 0.3% of the amount you send, charged on every swap, and kept by the pools, not Purze) and price impact (your trade shifts the pool's balance; tiny for small amounts, bigger for large ones). The amount you receive above already includes both.
           </InfoHint>
           <p v-if="isHighImpact" class="hint swap-warn" role="alert">High price impact: this trade moves the pool price a lot. Consider a smaller amount.</p>
+
+          <div v-if="guanacoRouteInfo && guanacoRouteInfo.diffBps > 0" class="swap-slippage" role="group" aria-label="Swap via">
+            <span class="swap-muted">Swap via</span>
+            <button type="button" class="picker-chip" :class="{ active: swapVenue === 'cauldron' }" :aria-pressed="swapVenue === 'cauldron'" @click="swapVenue = 'cauldron'">Cauldron</button>
+            <button type="button" class="picker-chip" :class="{ active: swapVenue === 'guanaco' }" :aria-pressed="swapVenue === 'guanaco'" @click="swapVenue = 'guanaco'">Guanaco {{ guanacoGainText }}</button>
+          </div>
 
           <div class="swap-slippage" role="group" aria-label="Rate protection">
             <span class="swap-muted">Rate protection</span>
@@ -872,10 +1316,11 @@ onBeforeUnmount(() => {
             <a v-for="txid in resultTxIds" :key="txid" class="cex-link" :href="txUrl(txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
           </p>
 
-          <button type="button" class="btn btn-primary" :disabled="!!blocker || isSwapping" @click="reviewSwap">
-            {{ blocker || 'Review swap' }}
+          <button type="button" class="btn btn-primary" :disabled="!!blocker || (guanacoSelected ? guanacoBusy : isSwapping)" @click="guanacoSelected ? guanacoPrimary() : reviewSwap()">
+            {{ blocker || (guanacoSelected ? guanacoPrimaryLabel : 'Review swap') }}
           </button>
-          <p class="hint">Rates come straight from Cauldron's liquidity pools and update live. They include the pools' own trading fee; Purze charges nothing extra.</p>
+          <p v-if="guanacoSelected" class="hint">This swap goes through Guanaco's liquidity pool, checked against its on-chain rules first. Purze charges nothing extra.</p>
+          <p v-else class="hint">Rates come straight from Cauldron's liquidity pools and update live. They include the pools' own trading fee; Purze charges nothing extra.</p>
         </template>
       </div>
     </div>
@@ -1041,5 +1486,15 @@ onBeforeUnmount(() => {
 .swap-links {
   display: grid;
   gap: 4px;
+}
+
+.picker-market {
+  display: grid;
+  justify-items: end;
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 </style>

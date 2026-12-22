@@ -43,20 +43,26 @@ function toggle(panel: Panel) {
 <template>
   <article class="sfc" :class="{ 'has-funds': hasFunds, 'is-empty': !hasFunds }">
     <header class="sfc-head">
-      <h4 class="sfc-title">{{ label }}</h4>
+      <h4 class="sfc-title">
+        <FontAwesomeIcon :icon="['fas', 'code-branch']" aria-hidden="true" />
+        <span>{{ label }}</span>
+      </h4>
       <div class="sfc-flags">
         <span v-if="isActiveAddress" class="chip chip-accent">Active address</span>
         <span v-if="detectOnly" class="chip" title="Single detection-only key - not a switchable receive chain">Detect-only</span>
       </div>
     </header>
-    <p class="sfc-address mono" :title="address">{{ address || 'Unable to derive' }}</p>
+    <p class="sfc-address mono" :title="address">
+      <FontAwesomeIcon :icon="['fas', 'key']" aria-hidden="true" />
+      <span>{{ address || 'Unable to derive' }}</span>
+    </p>
 
     <p v-if="error" class="sfc-error">{{ error }}</p>
 
     <div class="sfc-stats">
       <div class="sfc-stat" :class="{ 'is-zero': bchText === '0' }">
         <span class="sfc-stat-value">{{ bchText }}</span>
-        <span class="sfc-stat-label">{{ bchTicker }}</span>
+        <span class="sfc-stat-label"><FontAwesomeIcon :icon="['fas', 'wallet']" aria-hidden="true" />{{ bchTicker }}</span>
       </div>
       <button
         type="button"
@@ -67,7 +73,7 @@ function toggle(panel: Panel) {
         @click="toggle('tokens')"
       >
         <span class="sfc-stat-value">{{ tokens.length }}</span>
-        <span class="sfc-stat-label">{{ tokens.length === 1 ? 'Token' : 'Tokens' }}</span>
+        <span class="sfc-stat-label"><FontAwesomeIcon :icon="['fas', 'coins']" aria-hidden="true" />{{ tokens.length === 1 ? 'Token' : 'Tokens' }}</span>
       </button>
       <button
         type="button"
@@ -78,7 +84,7 @@ function toggle(panel: Panel) {
         @click="toggle('nfts')"
       >
         <span class="sfc-stat-value">{{ nftTotal }}</span>
-        <span class="sfc-stat-label">{{ nftTotal === 1 ? 'Collectible' : 'Collectibles' }}</span>
+        <span class="sfc-stat-label"><FontAwesomeIcon :icon="['fas', 'cube']" aria-hidden="true" />{{ nftTotal === 1 ? 'Collectible' : 'Collectibles' }}</span>
       </button>
     </div>
 

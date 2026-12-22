@@ -8,6 +8,19 @@
 //  - Values are truncated, never rounded up, so a displayed amount is never more than what exists.
 // Use these for display only. Inputs, math and detail rows that need the exact value keep full precision.
 
+/**
+ * Adds comma thousands separators to the whole-number part of a plain decimal string, for display only:
+ * 282223004 -> 282,223,004 and -1234567.891 -> -1,234,567.891. The decimal point stays a dot (the same
+ * format the amount inputs accept), and the fraction is never touched. Text that does not start with a
+ * plain number, such as "<0.01", is returned as is.
+ */
+export function groupThousands(text: string): string {
+  const match = /^([+-]?)(\d+)(.*)$/.exec(text);
+  if (!match) return text;
+  const [, sign, whole, rest] = match;
+  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${rest}`;
+}
+
 const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
 /** From this many leading zeros after the decimal point, collapse them into a subscript count. */
 export const SUBSCRIPT_MIN_ZEROS = 5;
@@ -104,5 +117,5 @@ export function formatCompactTokenAmount(amount: bigint, decimals: number): stri
       return `${text}${suffix}`;
     }
   }
-  return compactDecimalText(fraction ? `${whole}.${fraction}` : whole.toString());
+  return groupThousands(compactDecimalText(fraction ? `${whole}.${fraction}` : whole.toString()));
 }

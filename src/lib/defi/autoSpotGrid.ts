@@ -29,6 +29,9 @@ export interface AutoSpotGridPendingTrigger {
   amountRaw?: string;
   priceUsdScaled: bigint;
   status: 'waiting' | 'pending' | 'executing';
+  armedAt?: number;
+  lastAttemptAt?: number;
+  message?: string;
 }
 
 export interface AutoSpotGridLot {
@@ -58,7 +61,12 @@ export interface AutoSpotGrid {
   takeProfitPercent: string;
   stopLossPercent: string;
   exitSlippagePercent: string;
+  /** Safe-direction tolerance for executable grid-level quotes. Missing on grids saved before this setting existed. */
+  tradeToleranceBps?: number;
   initialMarketPriceUsdScaled: string;
+  /** Frozen BCH-per-token trigger ladder for new grids. Older grids omit this and retain legacy USD levels. */
+  levelPricesBch?: string[];
+  lastPriceBchScaled?: string;
   initialSellLevelIndices: number[];
   initialBuyAmountRaw: string;
   initialBuyLimitPriceBch: string;
@@ -86,7 +94,56 @@ export const GRID_PRICE_SCALE = 10n ** BigInt(GRID_PRICE_DECIMALS);
 export const AUTO_GRID_DEFAULT_INTERVALS = 10;
 export const AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT = '10';
 export const AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT = '5';
+export const AUTO_GRID_ARMED_RETRY_WINDOW_MS = 30_000;
+export const AUTO_GRID_LEGACY_TRADE_TOLERANCE_BPS = 50;
+export const AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS = 100;
+export const AUTO_GRID_TRADE_TOLERANCE_OPTIONS = [50, 100, 200] as const;
+
+export type AutoSpotGridPresetId = 'mild' | 'balanced' | 'risk';
+
+export interface AutoSpotGridPreset {
+  id: AutoSpotGridPresetId;
+  label: string;
+  blurb: string;
+  /** Range is centred on the current price: low = price - rangePercent%, high = price + rangePercent%. */
+  rangePercent: number;
+  intervals: number;
+  takeProfitPercent: string;
+  stopLossPercent: string;
+  toleranceBps: number;
+}
+
+/** Starting points, not advice. "balanced" matches the long-standing defaults. */
+export const AUTO_GRID_PRESETS: readonly AutoSpotGridPreset[] = [
+  { id: 'mild', label: 'Mild', blurb: 'Tight range, fewer trades, small targets, early exit.', rangePercent: 8, intervals: 6, takeProfitPercent: '5', stopLossPercent: '3', toleranceBps: 50 },
+  { id: 'balanced', label: 'Balanced', blurb: 'The default mix of range, trades and exits.', rangePercent: 15, intervals: AUTO_GRID_DEFAULT_INTERVALS, takeProfitPercent: AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, stopLossPercent: AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, toleranceBps: AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS },
+  { id: 'risk', label: 'Risk taker', blurb: 'Wide range, more levels, bigger targets, more room to lose.', rangePercent: 30, intervals: 16, takeProfitPercent: '25', stopLossPercent: '12', toleranceBps: 200 },
+] as const;
+
+export function autoSpotGridPreset(id: AutoSpotGridPresetId): AutoSpotGridPreset {
+  const preset = AUTO_GRID_PRESETS.find((candidate) => candidate.id === id);
+  if (!preset) throw new Error(`Unknown grid preset: ${id}`);
+  return preset;
+}
 const MAX_GRID_QUANTITY = 100;
+
+export function autoSpotGridTradeLimitPrice(
+  side: 'buy' | 'sell',
+  levelPriceBchScaled: bigint,
+  toleranceBps: number,
+): bigint {
+  if (!Number.isInteger(toleranceBps) || toleranceBps < 0 || toleranceBps > 500) {
+    throw new Error('Grid fill tolerance must be between 0% and 5%');
+  }
+  const tolerance = BigInt(toleranceBps);
+  return side === 'buy'
+    ? (levelPriceBchScaled * (10_000n + tolerance)) / 10_000n
+    : (levelPriceBchScaled * (10_000n - tolerance)) / 10_000n;
+}
+
+export function autoSpotGridTradeToleranceBps(grid: Pick<AutoSpotGrid, 'tradeToleranceBps'>): number {
+  return grid.tradeToleranceBps ?? AUTO_GRID_LEGACY_TRADE_TOLERANCE_BPS;
+}
 
 type DecimalRatio = { numerator: bigint; denominator: bigint };
 
@@ -141,12 +198,54 @@ export function autoSpotGridHoldingAmountRaw(grid: Pick<AutoSpotGrid, 'lots'>): 
     .reduce((sum, lot) => sum + BigInt(lot.amountRaw), 0n);
 }
 
+export function autoSpotGridPendingTradeExpired(
+  trade: Pick<AutoSpotGridTrade, 'createdAt' | 'updatedAt'>,
+  now: number,
+): boolean {
+  const armedAt = trade.createdAt ?? trade.updatedAt;
+  return armedAt !== undefined && now - armedAt >= AUTO_GRID_ARMED_RETRY_WINDOW_MS;
+}
+
+/**
+ * Books a split sell: takes `soldRaw` from the holding lots (only `lotId` when given), splitting the last one
+ * touched so the unsold tokens stay held with their share of the cost. Proceeds are shared by amount sold.
+ */
+export function sellFromAutoSpotGridLots(
+  lots: AutoSpotGridLot[],
+  soldRaw: bigint,
+  proceedsSats: bigint,
+  transactionIds: string[],
+  lotId?: string,
+): AutoSpotGridLot[] {
+  let remaining = soldRaw;
+  let proceedsLeft = proceedsSats;
+  return lots.flatMap((lot): AutoSpotGridLot[] => {
+    if (remaining <= 0n || lot.status !== 'holding' || (lotId !== undefined && lot.id !== lotId)) return [lot];
+    const amount = BigInt(lot.amountRaw);
+    const take = remaining < amount ? remaining : amount;
+    remaining -= take;
+    const share = remaining === 0n ? proceedsLeft : (proceedsSats * take) / soldRaw;
+    proceedsLeft -= share;
+    const sold = { status: 'sold' as const, sellTransactionIds: transactionIds, proceedsSats: share.toString() };
+    if (take === amount) return [{ ...lot, ...sold }];
+    // Saved lots need a positive cost on both halves.
+    const cost = BigInt(lot.costSats);
+    let soldCost = (cost * take) / amount;
+    if (soldCost < 1n) soldCost = 1n;
+    const keptCost = cost - soldCost > 0n ? cost - soldCost : 1n;
+    return [
+      { ...lot, amountRaw: (amount - take).toString(), costSats: keptCost.toString() },
+      { ...lot, ...sold, id: `${lot.id}-part-${transactionIds[0] ?? remaining}`, amountRaw: take.toString(), costSats: soldCost.toString() },
+    ];
+  });
+}
+
 /** A grid can be stopped with an automatic sell only while it still holds grid tokens and is not mid-trade. */
 export function autoSpotGridCanStopAndSell(
   grid: Pick<AutoSpotGrid, 'status' | 'lots' | 'initialBuyPending'>,
 ): boolean {
   if (grid.status !== 'active' && grid.status !== 'failed' && grid.status !== 'interrupted') return false;
-  if (grid.initialBuyPending) return false;
+  // A split initial buy already holds tokens, which can be sold before the rest is bought.
   return autoSpotGridHoldingAmountRaw(grid) > 0n;
 }
 
@@ -167,6 +266,9 @@ export function autoSpotGridPendingTriggers(grid: AutoSpotGrid): AutoSpotGridPen
       amountRaw: pendingTrade.amountRaw,
       priceUsdScaled: BigInt(grid.lastPriceUsdScaled ?? grid.initialMarketPriceUsdScaled),
       status: grid.status === 'executing' ? 'executing' : 'pending',
+      ...(pendingTrade.createdAt !== undefined ? { armedAt: pendingTrade.createdAt } : {}),
+      ...(pendingTrade.updatedAt !== undefined ? { lastAttemptAt: pendingTrade.updatedAt } : {}),
+      ...(pendingTrade.message !== undefined ? { message: pendingTrade.message } : {}),
     }];
   }
 
@@ -183,6 +285,26 @@ export function autoSpotGridPendingTriggers(grid: AutoSpotGrid): AutoSpotGridPen
       && pendingTrade.lotId === lotId;
     if (!matchesPendingTrade) return 'waiting';
     return grid.status === 'executing' ? 'executing' : 'pending';
+  };
+
+  const pendingMeta = (
+    side: 'buy' | 'sell',
+    kind: 'initial' | 'grid',
+    levelIndex?: number,
+    lotId?: string,
+  ): Pick<AutoSpotGridPendingTrigger, 'armedAt' | 'lastAttemptAt' | 'message'> => {
+    if (
+      !pendingTrade
+      || pendingTrade.side !== side
+      || pendingTrade.kind !== kind
+      || pendingTrade.levelIndex !== levelIndex
+      || pendingTrade.lotId !== lotId
+    ) return {};
+    return {
+      ...(pendingTrade.createdAt !== undefined ? { armedAt: pendingTrade.createdAt } : {}),
+      ...(pendingTrade.updatedAt !== undefined ? { lastAttemptAt: pendingTrade.updatedAt } : {}),
+      ...(pendingTrade.message !== undefined ? { message: pendingTrade.message } : {}),
+    };
   };
 
   if (grid.exitReason && !grid.initialBuyPending) {
@@ -207,6 +329,7 @@ export function autoSpotGridPendingTriggers(grid: AutoSpotGrid): AutoSpotGridPen
       amountRaw: grid.initialBuyAmountRaw,
       priceUsdScaled: BigInt(grid.initialMarketPriceUsdScaled),
       status: statusFor('buy', 'initial'),
+      ...pendingMeta('buy', 'initial'),
     }];
   }
 
@@ -226,6 +349,7 @@ export function autoSpotGridPendingTriggers(grid: AutoSpotGrid): AutoSpotGridPen
         levelIndex,
         priceUsdScaled: levels[levelIndex],
         status: statusFor('buy', 'grid', levelIndex),
+        ...pendingMeta('buy', 'grid', levelIndex),
       });
     }
   }
@@ -239,23 +363,44 @@ export function autoSpotGridPendingTriggers(grid: AutoSpotGrid): AutoSpotGridPen
       amountRaw: lot.amountRaw,
       priceUsdScaled: levels[lot.sellLevelIndex],
       status: statusFor('sell', 'grid', lot.sellLevelIndex, lot.id),
+      ...pendingMeta('sell', 'grid', lot.sellLevelIndex, lot.id),
     });
   }
   return triggers;
 }
 
-export function suggestAutoSpotGridPriceRange(currentPriceUsdScaled: bigint): {
+/** Rounds a scaled price to `digits` significant digits, down for a lower bound and up for an upper bound. */
+export function roundScaledPriceToSignificant(value: bigint, digits: number, direction: 'down' | 'up'): bigint {
+  if (value <= 0n || !Number.isInteger(digits) || digits < 1) return value;
+  const length = value.toString().length;
+  if (length <= digits) return value;
+  const unit = 10n ** BigInt(length - digits);
+  const down = (value / unit) * unit;
+  return direction === 'down' || down === value ? down : down + unit;
+}
+
+export const AUTO_GRID_PRICE_DISPLAY_DIGITS = 6;
+
+export function suggestAutoSpotGridPriceRange(currentPriceUsdScaled: bigint, rangePercent = 15): {
   lowPriceUsdScaled: bigint;
   highPriceUsdScaled: bigint;
 } {
   if (currentPriceUsdScaled <= 0n) throw new Error('Current USD price must be greater than zero');
+  if (!Number.isInteger(rangePercent) || rangePercent < 1 || rangePercent > 90) throw new Error('Range percent must be a whole number from 1 to 90');
 
-  const lowPriceUsdScaled = (currentPriceUsdScaled * 85n) / 100n;
-  const roundedHighPriceUsdScaled = (currentPriceUsdScaled * 115n + 99n) / 100n;
+  const range = BigInt(rangePercent);
+  const lowPriceUsdScaled = (currentPriceUsdScaled * (100n - range)) / 100n;
+  const roundedHighPriceUsdScaled = (currentPriceUsdScaled * (100n + range) + 99n) / 100n;
   const low = lowPriceUsdScaled > 0n ? lowPriceUsdScaled : 1n;
+  const tidyLow = roundScaledPriceToSignificant(low, AUTO_GRID_PRICE_DISPLAY_DIGITS, 'down');
+  const tidyHigh = roundScaledPriceToSignificant(
+    roundedHighPriceUsdScaled > low ? roundedHighPriceUsdScaled : low + 1n,
+    AUTO_GRID_PRICE_DISPLAY_DIGITS,
+    'up',
+  );
   return {
-    lowPriceUsdScaled: low,
-    highPriceUsdScaled: roundedHighPriceUsdScaled > low ? roundedHighPriceUsdScaled : low + 1n,
+    lowPriceUsdScaled: tidyLow > 0n ? tidyLow : low,
+    highPriceUsdScaled: tidyHigh > tidyLow ? tidyHigh : tidyLow + 1n,
   };
 }
 
@@ -300,6 +445,47 @@ export function tokenAmountForBchBudgetSats(
   const numerator = budgetSats * powerOfTen(tokenDecimals) * LIMIT_PRICE_SCALE;
   const denominator = priceBchScaled * SATOSHIS_PER_BCH;
   return numerator / denominator;
+}
+
+/** The fewest sats that still buy one smallest token unit at this price (BCH per whole token, scaled). */
+function satsForOneRawUnit(priceBchScaled: bigint, tokenDecimals: number): bigint {
+  const denominator = powerOfTen(tokenDecimals) * LIMIT_PRICE_SCALE;
+  return (priceBchScaled * SATOSHIS_PER_BCH + denominator - 1n) / denominator;
+}
+
+/**
+ * The smallest investment a grid can start with. Half buys tokens right away (at up to the entry slippage
+ * above the market) and the other half is split over the intervals, so every interval must still buy at
+ * least one smallest token unit at the highest price. For a token that costs a lot per unit (whole tokens,
+ * no decimals) this is roughly 2 x intervals x the highest price.
+ */
+export function minAutoSpotGridInvestmentSats(input: {
+  marketPriceBchScaled: bigint;
+  highPriceBchScaled: bigint;
+  gridQuantity: number;
+  tokenDecimals: number;
+  entrySlippageBps: bigint;
+}): bigint {
+  const slipped = (input.marketPriceBchScaled * (10_000n + input.entrySlippageBps) + 9_999n) / 10_000n;
+  const initialLimitPrice = slipped < input.highPriceBchScaled ? slipped : input.highPriceBchScaled;
+  const initialNeed = satsForOneRawUnit(initialLimitPrice, input.tokenDecimals);
+  const perLevelNeed = satsForOneRawUnit(input.highPriceBchScaled, input.tokenDecimals);
+  const forInitial = initialNeed * 2n;
+  const forLevels = perLevelNeed * BigInt(input.gridQuantity) * 2n;
+  return forInitial > forLevels ? forInitial : forLevels;
+}
+
+/** How many intervals an investment can fund at this highest price; 0 when it cannot fund even two. */
+export function maxAutoSpotGridIntervalsForInvestment(
+  investmentSats: bigint,
+  highPriceBchScaled: bigint,
+  tokenDecimals: number,
+): number {
+  if (investmentSats <= 0n) return 0;
+  const reserve = investmentSats - investmentSats / 2n;
+  const fit = reserve / satsForOneRawUnit(highPriceBchScaled, tokenDecimals);
+  const capped = fit > BigInt(MAX_GRID_QUANTITY) ? MAX_GRID_QUANTITY : Number(fit);
+  return capped >= 2 ? capped : 0;
 }
 
 export function tokenAmountValueSats(

@@ -1,6 +1,6 @@
 {
   "name": "purze-bch-wallet",
-  "version": "1.0.0",
+  "version": "1.7.0-beta.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,11 +10,27 @@
     "preview": "vite preview",
     "test:limit-orders": "tsx tests/limitOrders.selftest.ts",
     "test:auto-grid": "tsx tests/autoSpotGrid.selftest.ts",
+    "test:dust": "tsx tests/dustCleanup.selftest.ts",
+    "test:autopilot": "tsx tests/autopilot.selftest.ts",
+    "test:autopilot-assist": "tsx tests/autopilotAssist.selftest.ts && tsx tests/autopilotHistory.selftest.ts",
+    "test:recipient-qr": "tsx tests/recipientQr.selftest.ts",
+    "test:notifications": "tsx tests/notifications.selftest.ts",
     "test:swap": "tsx tests/swap.selftest.ts",
+    "test:report": "tsx tests/runReport.selftest.ts",
+    "test:grid-safety": "tsx tests/gridSafety.selftest.ts",
     "test:format": "tsx tests/compactNumber.selftest.ts",
     "test:nft": "tsx tests/nft.selftest.ts && tsx tests/nftSweep.selftest.ts",
     "test:cauldron-token-list": "tsx tests/cauldronTokenList.selftest.ts",
-    "test:wizardconnect": "tsx tests/wizardconnect.selftest.ts"
+    "test:cauldron-withdraw": "tsx tests/cauldronWithdraw.selftest.ts",
+    "test:wizardconnect": "tsx tests/wizardconnect.selftest.ts",
+    "test:wallet-list": "tsx tests/walletList.selftest.ts",
+    "test:activity": "tsx tests/activity.selftest.ts",
+    "typecheck": "vue-tsc --noEmit",
+    "test:guanaco": "tsx tests/guanaco.selftest.ts && tsx tests/guanacoMath.selftest.ts && tsx tests/guanacoScript.selftest.ts && tsx tests/guanacoSwapPlan.selftest.ts && tsx tests/guanacoTx.selftest.ts && tsx tests/guanacoOnlyQuote.selftest.ts",
+    "test:locks": "tsx tests/lockBreakdown.selftest.ts",
+    "test:cauldron-fees": "tsx tests/cauldronFees.selftest.ts",
+    "test:cauldron-deposit": "tsx tests/cauldronDeposit.selftest.ts",
+    "test:picker-reco": "tsx tests/pickerRecommendation.selftest.ts"
   },
   "dependencies": {
     "@bitauth/libauth": "3.1.0-next.8",
@@ -23,14 +39,22 @@
     "@electrum-cash/web-socket": "4.2.0",
     "@fontsource-variable/manrope": "^5.1.0",
     "@fontsource/jetbrains-mono": "^5.1.0",
+    "@formkit/auto-animate": "^0.8.2",
     "@fortawesome/fontawesome-svg-core": "^7.3.1",
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/vue-fontawesome": "^3.3.3",
     "@mainnet-cash/indexeddb-storage": "3.1.7",
+    "@number-flow/vue": ">=0.4.0 <1.0.0",
     "@reown/walletkit": "1.5.6",
+    "@tanstack/vue-virtual": "^3.13.12",
+    "@vueuse/core": "^13.5.0",
     "@walletconnect/core": "2.23.10",
     "@wizardconnect/core": "0.2.5",
     "@wizardconnect/wallet": "0.2.3",
+    "focus-trap": "^7.6.5",
+    "fuzzysort": "^3.1.0",
+    "jsqr": "^1.4.0",
+    "lightweight-charts": "5.3.0",
     "mainnet-js": "3.1.7",
     "nostr-tools": "^2.10.0",
     "qrcode": "^1.5.4",
@@ -43,6 +67,10 @@
     "rollup-plugin-visualizer": "^5.14.0",
     "tsx": "^4.19.0",
     "typescript": "5.8.3",
-    "vite": "^6.4.6"
+    "vite": "^6.4.6",
+    "vue-tsc": "^3.4.4"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { createFocusTrap, type FocusTrap } from 'focus-trap';
 
 type SelectOption = {
   value: string;
@@ -22,11 +23,37 @@ const root = ref<HTMLElement | null>(null);
 const menuEl = ref<HTMLElement | null>(null);
 const menuPlacement = ref<'down' | 'up'>('down');
 
+// Inside a sheet, a dropdown gets clipped by the sheet's scroll area. There the options open as
+// their own picker over the whole screen instead.
+const pickerHost = ref<HTMLElement | null>(null);
+const pickerEl = ref<HTMLElement | null>(null);
+const query = ref('');
+const SEARCH_FROM = 9;
+let pickerTrap: FocusTrap | null = null;
+
+const filteredOptions = computed(() => {
+  const needle = query.value.trim().toLowerCase();
+  return needle ? props.options.filter((opt) => opt.label.toLowerCase().includes(needle)) : props.options;
+});
+
+const pickerTitle = ref('');
+
+function closeMenu() {
+  isOpen.value = false;
+}
+
 const selectedLabel = computed(() => {
   return props.options.find((opt) => opt.value === props.modelValue)?.label ?? props.placeholder ?? 'Select';
 });
 
 function toggleOpen() {
+  if (!isOpen.value) {
+    query.value = '';
+    pickerHost.value = root.value?.closest<HTMLElement>('.sheet-overlay') ?? null;
+    const id = props.id;
+    const label = id ? pickerHost.value?.querySelector(`label[for="${id}"]`)?.textContent?.trim() : '';
+    pickerTitle.value = label || 'Select';
+  }
   isOpen.value = !isOpen.value;
 }
 
@@ -49,14 +76,16 @@ function choose(value: string) {
 function onDocumentClick(event: MouseEvent) {
   if (!root.value) return;
   const target = event.target as Node;
-  if (!root.value.contains(target)) {
+  if (!root.value.contains(target) && !pickerEl.value?.contains(target)) {
     isOpen.value = false;
   }
 }
 
 function onDocumentKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    isOpen.value = false;
+  if (event.key === 'Escape' && isOpen.value) {
+    // Close only the list, not the sheet underneath.
+    event.stopPropagation();
+    closeMenu();
   }
 }
 
@@ -66,22 +95,47 @@ function onWindowReposition() {
 }
 
 document.addEventListener('click', onDocumentClick);
-document.addEventListener('keydown', onDocumentKeydown);
+document.addEventListener('keydown', onDocumentKeydown, true);
 window.addEventListener('resize', onWindowReposition);
 window.addEventListener('scroll', onWindowReposition, true);
+
+function releasePickerTrap() {
+  pickerTrap?.deactivate({ returnFocus: false });
+  pickerTrap = null;
+}
 
 watch(isOpen, async (open) => {
   if (!open) {
     menuPlacement.value = 'down';
+    releasePickerTrap();
     return;
   }
   await nextTick();
-  updateMenuPlacement();
+  const picker = pickerEl.value;
+  if (!picker) {
+    updateMenuPlacement();
+    return;
+  }
+  picker.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+  try {
+    pickerTrap = createFocusTrap(picker, {
+      initialFocus: picker,
+      fallbackFocus: picker,
+      escapeDeactivates: false,
+      allowOutsideClick: true,
+      returnFocusOnDeactivate: true,
+      preventScroll: true,
+    });
+    pickerTrap.activate();
+  } catch {
+    pickerTrap = null;
+  }
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick);
-  document.removeEventListener('keydown', onDocumentKeydown);
+  document.removeEventListener('keydown', onDocumentKeydown, true);
+  releasePickerTrap();
   window.removeEventListener('resize', onWindowReposition);
   window.removeEventListener('scroll', onWindowReposition, true);
 });
@@ -100,8 +154,42 @@ onBeforeUnmount(() => {
       <span class="ui-select-value">{{ selectedLabel }}</span>
       <span class="ui-select-caret" aria-hidden="true">▾</span>
     </button>
+    <Teleport v-if="isOpen && pickerHost" :to="pickerHost">
+      <div class="ui-picker-backdrop" @click.self.stop="closeMenu">
+        <div ref="pickerEl" class="ui-picker" role="dialog" aria-modal="true" :aria-label="pickerTitle" tabindex="-1">
+          <div class="ui-picker-head">
+            <strong>{{ pickerTitle }}</strong>
+            <button type="button" class="ui-picker-close" aria-label="Close list" @click="closeMenu">✕</button>
+          </div>
+          <input
+            v-if="options.length >= SEARCH_FROM"
+            v-model="query"
+            class="ui-picker-search"
+            type="search"
+            placeholder="Search"
+            aria-label="Search options"
+            autocomplete="off"
+          />
+          <div class="ui-picker-list">
+            <button
+              v-for="opt in filteredOptions"
+              :key="opt.value"
+              type="button"
+              class="ui-picker-option"
+              :class="{ 'is-active': opt.value === modelValue }"
+              :aria-pressed="opt.value === modelValue"
+              @click="choose(opt.value)"
+            >
+              <span>{{ opt.label }}</span>
+              <span v-if="opt.value === modelValue" aria-hidden="true">✓</span>
+            </button>
+            <p v-if="filteredOptions.length === 0" class="ui-picker-empty">No matches</p>
+          </div>
+        </div>
+      </div>
+    </Teleport>
     <div
-      v-if="isOpen"
+      v-else-if="isOpen"
       ref="menuEl"
       class="ui-select-menu"
       :class="{ 'is-up': menuPlacement === 'up' }"
@@ -216,5 +304,99 @@ onBeforeUnmount(() => {
 .ui-select.compact-select .ui-select-option {
   min-height: 32px;
   font-size: 13px;
+}
+
+.ui-picker-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--overlay);
+}
+
+.ui-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 460px);
+  max-height: 88%;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  border: 1px solid var(--border);
+  border-radius: 20px 20px 0 0;
+  background: var(--sheet-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  outline: none;
+}
+
+.ui-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-left: 6px;
+  font-size: 16px;
+}
+
+.ui-picker-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-hover);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ui-picker-search {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--field-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.ui-picker-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ui-picker-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.ui-picker-option:hover,
+.ui-picker-option.is-active {
+  background: var(--accent-soft);
+}
+
+.ui-picker-empty {
+  margin: 0;
+  padding: 16px 12px;
+  color: var(--text-muted);
 }
 </style>

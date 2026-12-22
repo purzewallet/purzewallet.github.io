@@ -1,4 +1,4 @@
-import { cashAddressToLockingBytecode, hexToBin } from '@bitauth/libauth';
+import { binToHex, cashAddressToLockingBytecode, hexToBin } from '@bitauth/libauth';
 import { PayoutAmountRuleType, SpendableCoinType } from '@cashlab/common';
 import type { PayoutRule, SpendableCoin } from '@cashlab/common/types.js';
 import { ElectrumClient, type ElectrumClientEvents, type RPCNotification } from '@electrum-cash/network';
@@ -8,7 +8,7 @@ import type { PoolTrade, PoolV0 } from '@cashlab/cauldron';
 import { HDWallet, NetworkType, Wallet } from 'mainnet-js';
 import type { LimitOrder } from './limitOrderMath';
 import type { LimitOrderSide } from './limitOrderMath';
-import { findClosestDemandAtOrBelow, formatFixedDecimal, isBuyFillCloseEnough, isSellFillCloseEnough, isTradeWithinLimit, LIMIT_PRICE_DECIMALS, LIMIT_PRICE_SCALE, parseFixedDecimal, tradeAveragePriceBchScaled } from './limitOrderMath';
+import { findClosestDemandAtOrBelow, findLargestPassingAmount, MAX_PRICE_IMPACT_BPS, priceImpactBps, formatFixedDecimal, isBuyFillCloseEnough, isSellFillCloseEnough, isTradeWithinLimit, LIMIT_PRICE_DECIMALS, LIMIT_PRICE_SCALE, parseFixedDecimal, tradeAveragePriceBchScaled } from './limitOrderMath';
 
 export const CAULDRON_ROSTRUM_HOST = 'rostrum.riften.net';
 export const CAULDRON_ROSTRUM_PORT = 443;
@@ -17,6 +17,17 @@ export const CAULDRON_POOL_METHOD = 'cauldron.contract.subscribe';
 export const CONNECTION_TIMEOUT_MS = 12_000;
 export const TRANSACTION_FEE_PER_BYTE = 1n;
 export const BCH_TOKEN_ID = 'BCH';
+/** A split trade never goes below this much BCH, so miner fees stay small next to the trade. */
+export const MIN_PARTIAL_TRADE_SATS = 5_000n;
+/** After one part of a split trade, this token is not traded again until the pools had time to recover. */
+export const SPLIT_TRADE_PAUSE_MS = 20_000;
+const splitTradeAt = new Map<string, number>();
+/** The pools a split part was built against, so the next part can start as soon as the pools visibly changed. */
+const splitTradePools = new Map<string, string>();
+
+function poolsSignature(pools: PoolV0[]): string {
+  return pools.map((pool) => `${binToHex(pool.outpoint.txhash)}:${pool.outpoint.index}`).sort().join(',');
+}
 
 type CauldronPoolEvent = {
   type?: unknown;
@@ -61,8 +72,20 @@ export class LimitOrderBroadcastError extends Error {
 }
 
 export type LimitOrderExecutionResult =
-  | { kind: 'waiting'; message: string }
-  | { kind: 'filled'; transactionIds: string[]; supplyRaw: string; demandRaw: string };
+  | { kind: 'waiting'; message: string; reason?: 'price' }
+  | { kind: 'filled'; transactionIds: string[]; supplyRaw: string; demandRaw: string; feeSats: string; partial: boolean };
+
+export type LimitOrderExecutionOptions = {
+  /**
+   * Keep selling the rest of a split trade right away: the usual pause between parts is skipped as soon as the
+   * pools differ from the ones the previous part was built against (so the new part never spends a stale pool).
+   */
+  continueSplit?: boolean;
+  poolSnapshot?: {
+    pools: PoolV0[];
+    exlab: ExchangeLab;
+  };
+};
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -307,9 +330,90 @@ function buildExactTrade(
   return { kind: 'ok', entries, supply, demand };
 }
 
+/** Price impact of a built trade against the reserve-weighted price of all pools, the price Purze shows. */
+function builtImpactBps(side: LimitOrderSide, pools: PoolV0[], supply: bigint, demand: bigint): bigint {
+  const sats = pools.reduce((sum, pool) => sum + pool.output.amount, 0n);
+  const tokens = pools.reduce((sum, pool) => sum + pool.output.token.amount, 0n);
+  return priceImpactBps(side, supply, demand, sats, tokens);
+}
+
+type SizedTrade =
+  | { kind: 'waiting'; message: string; reason?: 'price' }
+  | { kind: 'ok'; entries: PoolTrade[]; supply: bigint; demand: bigint; partial: boolean };
+
+/**
+ * The largest trade, up to `amount`, that respects both the limit price and the 5% safe price impact.
+ * `reason: 'price'` means the pools were read fine but no worthwhile size fits at the current price.
+ */
+function sizeSafeTrade(
+  exlab: ExchangeLab,
+  pools: PoolV0[],
+  side: LimitOrderSide,
+  category: string,
+  amount: bigint,
+  limitPrice: bigint,
+  decimals: number,
+): SizedTrade {
+  const build = (size: bigint): BuiltTrade => {
+    try {
+      return buildExactTrade(exlab, pools, side, category, size);
+    } catch {
+      return { kind: 'waiting', message: 'Pools cannot build this size' };
+    }
+  };
+  const isSafe = (candidate: BuiltTrade) => candidate.kind === 'ok'
+    && isTradeWithinLimit(side, candidate.supply, candidate.demand, limitPrice, decimals)
+    && builtImpactBps(side, pools, candidate.supply, candidate.demand) <= MAX_PRICE_IMPACT_BPS;
+  const bchOf = (candidate: { supply: bigint; demand: bigint }) => (side === 'buy' ? candidate.supply : candidate.demand);
+
+  const full = buildExactTrade(exlab, pools, side, category, amount);
+  if (full.kind === 'ok' && isSafe(full)) return { ...full, partial: false };
+
+  const size = findLargestPassingAmount(amount, (candidate) => isSafe(build(candidate)));
+  if (size > 0n) {
+    const smaller = build(size);
+    if (smaller.kind === 'ok' && bchOf(smaller) >= MIN_PARTIAL_TRADE_SATS) return { ...smaller, partial: true };
+  }
+
+  // Nothing worthwhile fits. Report the price of a minimum-size trade, not of the whole (much larger) amount.
+  const tokens = pools.reduce((sum, pool) => sum + pool.output.token.amount, 0n);
+  const sats = pools.reduce((sum, pool) => sum + pool.output.amount, 0n);
+  let probeSize = sats > 0n ? (MIN_PARTIAL_TRADE_SATS * tokens) / sats + 1n : amount;
+  if (probeSize > amount) probeSize = amount;
+  const probe = build(probeSize);
+  if (probe.kind === 'waiting') return full.kind === 'waiting' ? full : probe;
+  const average = tradeAveragePriceBchScaled(side, probe.supply, probe.demand, decimals);
+  return {
+    kind: 'waiting',
+    reason: 'price',
+    message: `Even a small ${side} now averages ${formatFixedDecimal(average, LIMIT_PRICE_DECIMALS)} BCH per token (fee and price impact included), ${side === 'buy' ? 'above' : 'below'} your limit ${formatFixedDecimal(limitPrice, LIMIT_PRICE_DECIMALS)}; waiting for the price to ${side === 'buy' ? 'come down' : 'recover'}`,
+  };
+}
+
+/** Read-only: how much of `amountRaw` could trade right now within the limit and safe impact. */
+export async function previewSafeTradeSize(
+  category: string,
+  side: LimitOrderSide,
+  amountRaw: bigint,
+  limitPriceBchScaled: bigint,
+  decimals: number,
+): Promise<{ tokenRaw: bigint; bchSats: bigint; impactBps: bigint; message?: string }> {
+  const exlab = new ExchangeLab();
+  const pools = await fetchCurrentPools(category, exlab);
+  const none = { tokenRaw: 0n, bchSats: 0n, impactBps: 0n };
+  if (pools.length === 0) return { ...none, message: 'No active Cauldron pools are available yet' };
+  const sized = sizeSafeTrade(exlab, pools, side, category, amountRaw, limitPriceBchScaled, decimals);
+  if (sized.kind === 'waiting') return { ...none, message: sized.message };
+  return {
+    tokenRaw: side === 'buy' ? sized.demand : sized.supply,
+    bchSats: side === 'buy' ? sized.supply : sized.demand,
+    impactBps: builtImpactBps(side, pools, sized.supply, sized.demand),
+  };
+}
+
 export type LimitOrderQuote =
   | { kind: 'unavailable'; message: string }
-  | { kind: 'ok'; supplyRaw: string; demandRaw: string; averagePriceBchScaled: string };
+  | { kind: 'ok'; supplyRaw: string; demandRaw: string; averagePriceBchScaled: string; impactBps: string };
 
 /** Read-only: what the full amount would cost or return right now, with price impact. Signs and broadcasts nothing. */
 export async function quoteCauldronTrade(
@@ -329,6 +433,7 @@ export async function quoteCauldronTrade(
     supplyRaw: built.supply.toString(),
     demandRaw: built.demand.toString(),
     averagePriceBchScaled: tradeAveragePriceBchScaled(side, built.supply, built.demand, decimals).toString(),
+    impactBps: builtImpactBps(side, pools, built.supply, built.demand).toString(),
   };
 }
 
@@ -357,28 +462,36 @@ export async function executeCauldronLimitOrder(
   walletAddress: string,
   order: LimitOrder,
   canBroadcast: () => boolean,
+  options: LimitOrderExecutionOptions = {},
 ): Promise<LimitOrderExecutionResult> {
   if (wallet.network !== NetworkType.Mainnet) throw new Error('Limit orders are supported on Mainnet only');
   if (!/^[0-9a-f]{64}$/i.test(order.category)) throw new Error('Invalid CashToken category');
 
   const amount = BigInt(order.amountRaw);
   const limitPrice = parseFixedDecimal(order.limitPriceBch, LIMIT_PRICE_DECIMALS);
-  const exlab = new ExchangeLab();
-  const pools = await fetchCurrentPools(order.category, exlab);
+  const exlab = options.poolSnapshot?.exlab ?? new ExchangeLab();
+  const pools = options.poolSnapshot?.pools ?? await fetchCurrentPools(order.category, exlab);
   if (pools.length === 0) return { kind: 'waiting', message: 'No active Cauldron pools are available yet' };
 
-  const built = buildExactTrade(exlab, pools, order.side, order.category, amount);
-  if (built.kind === 'waiting') return built;
-  const trade = { entries: built.entries };
-  const tradeSupply = built.supply;
-  const tradeDemand = built.demand;
-  if (!isTradeWithinLimit(order.side, tradeSupply, tradeDemand, limitPrice, order.decimals)) {
-    const average = tradeAveragePriceBchScaled(order.side, tradeSupply, tradeDemand, order.decimals);
-    return {
-      kind: 'waiting',
-      message: `Expected average price ${formatFixedDecimal(average, LIMIT_PRICE_DECIMALS)} BCH (price impact included) is ${order.side === 'buy' ? 'above' : 'below'} your limit ${order.limitPriceBch}; monitoring continues`,
-    };
+  const category = order.category.toLowerCase();
+  if (Date.now() - (splitTradeAt.get(category) ?? 0) < SPLIT_TRADE_PAUSE_MS) {
+    const poolsUpdated = options.continueSplit === true && splitTradePools.get(category) !== poolsSignature(pools);
+    if (!poolsUpdated) {
+      return {
+        kind: 'waiting',
+        message: options.continueSplit
+          ? 'Part of the sale went through; waiting for the updated pools to send the rest'
+          : 'Part of a split trade just executed; waiting for the pool price to recover',
+      };
+    }
   }
+
+  const sized = sizeSafeTrade(exlab, pools, order.side, order.category, amount, limitPrice, order.decimals);
+  if (sized.kind === 'waiting') return sized;
+  const { partial } = sized;
+  const trade = { entries: sized.entries };
+  const tradeSupply = sized.supply;
+  const tradeDemand = sized.demand;
 
   const payoutKey = keyForAddress(wallet, walletAddress);
   if (!payoutKey) throw new Error('Signing key for the selected wallet address is unavailable');
@@ -413,10 +526,16 @@ export async function executeCauldronLimitOrder(
       transactionIds,
     );
   }
+  if (partial) {
+    splitTradeAt.set(category, Date.now());
+    splitTradePools.set(category, poolsSignature(pools));
+  }
   return {
     kind: 'filled',
+    partial,
     transactionIds,
     supplyRaw: tradeSupply.toString(),
     demandRaw: tradeDemand.toString(),
+    feeSats: transactions.reduce((sum, transaction) => sum + BigInt(transaction.txfee), 0n).toString(),
   };
 }

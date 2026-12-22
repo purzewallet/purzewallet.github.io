@@ -24,6 +24,24 @@ export interface CauldronListedToken {
   decimals?: number;
   /** Total value locked in BCH satoshis, when the indexer sent a finite number (field name unconfirmed upstream). */
   tvlSats?: number;
+  /**
+   * Total token supply in SMALLEST units as a decimal string, when the indexer sent one (field name
+   * unconfirmed upstream, so several are tried). Callers must treat it as unknown when absent.
+   */
+  totalSupplyRaw?: string;
+}
+
+/** A non-negative integer given as a digit string or an integer number; anything else is "unknown". */
+export function parseSupplyRaw(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    return /^\d{1,40}$/.test(text) && BigInt(text) > 0n ? BigInt(text).toString() : undefined;
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value > 0) {
+    return BigInt(value).toString();
+  }
+  if (typeof value === 'bigint' && value > 0n) return value.toString();
+  return undefined;
 }
 
 const CATEGORY_PATTERN = /^[0-9a-f]{64}$/;
@@ -49,8 +67,8 @@ export function parseCauldronTokenList(payload: unknown): CauldronListedToken[] 
     if (!CATEGORY_PATTERN.test(category) || seen.has(category)) continue;
     seen.add(category);
 
-    const symbol = cleanText(record.symbol ?? record.ticker);
-    const name = cleanText(record.name) ?? symbol ?? `Token ${category.slice(0, 8)}`;
+    const symbol = cleanText(record.symbol ?? record.display_symbol ?? record.ticker);
+    const name = cleanText(record.name) ?? cleanText(record.display_name) ?? symbol ?? `Token ${category.slice(0, 8)}`;
     const decimalsValue = record.decimals;
     const decimals = typeof decimalsValue === 'number'
       && Number.isInteger(decimalsValue)
@@ -64,12 +82,15 @@ export function parseCauldronTokenList(payload: unknown): CauldronListedToken[] 
       ? (Number.isFinite(tvlValue) && tvlValue >= 0 ? tvlValue : undefined)
       : undefined;
 
+    const totalSupplyRaw = parseSupplyRaw(record.total_supply ?? record.supply ?? record.circulating_supply);
+
     tokens.push({
       category,
       name,
       ...(symbol ? { symbol } : {}),
       ...(decimals !== undefined ? { decimals } : {}),
       ...(tvlSats !== undefined ? { tvlSats } : {}),
+      ...(totalSupplyRaw !== undefined ? { totalSupplyRaw } : {}),
     });
   }
   return tokens;
@@ -79,6 +100,8 @@ export interface FetchCauldronTokensOptions {
   /** Name or symbol filter. Empty / whitespace browses by TVL. */
   query?: string;
   limit?: number;
+  /** Rows to skip, for loading further pages. */
+  offset?: number;
   signal?: AbortSignal;
 }
 
@@ -90,7 +113,7 @@ export async function fetchCauldronTokens(
   const query = (options.query ?? '').trim().slice(0, 64);
   const params = new URLSearchParams({
     limit: String(options.limit ?? CAULDRON_TOKEN_LIST_DEFAULT_LIMIT),
-    offset: '0',
+    offset: String(options.offset ?? 0),
     by: 'tvl',
     order: 'desc',
   });
@@ -151,4 +174,47 @@ export async function fetchCauldronTokenMarket(
     previous = null;
   }
   return { priceSats: current, change24hPercent: percentChange(current, previous) };
+}
+
+/**
+ * Prices at a handful of past moments (hours before now), oldest first, in sats per smallest unit.
+ * A moment with no price comes back as NaN so the caller can score what it has.
+ */
+export async function fetchCauldronPriceHistory(
+  indexerBaseUrl: string,
+  category: string,
+  nowSeconds: number,
+  hoursAgo: readonly number[],
+  signal?: AbortSignal,
+): Promise<number[]> {
+  const ordered = [...hoursAgo].sort((a, b) => b - a);
+  const prices = await Promise.all(ordered.map(async (hours) => {
+    try {
+      return await fetchPrice(`${indexerBaseUrl}/price/${category}/at/${Math.floor(nowSeconds) - Math.round(hours * 3_600)}`, signal);
+    } catch {
+      return null;
+    }
+  }));
+  return prices.map((price) => price ?? Number.NaN);
+}
+
+/**
+ * Cauldron's own candlestick history between two moments, oldest first, one bar every `stepSeconds`.
+ * Bars with no trades carry the last price forward, so the series is continuous. Prices are sats per smallest unit.
+ */
+export async function fetchCauldronCandles(
+  indexerBaseUrl: string,
+  category: string,
+  startSeconds: number,
+  endSeconds: number,
+  stepSeconds: number,
+  signal?: AbortSignal,
+): Promise<{ t: number; v: number }[]> {
+  const url = `${indexerBaseUrl}/price/${category}/candlesticks?start=${Math.floor(startSeconds)}&end=${Math.floor(endSeconds)}&stepsize=${stepSeconds}`;
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`candlesticks ${response.status}`);
+  const data = (await response.json()) as { candlesticks?: { time?: unknown; close?: unknown }[] };
+  return (data?.candlesticks ?? [])
+    .map((bar) => ({ t: Number(bar.time) * 1000, v: Number(bar.close) }))
+    .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.v) && point.v > 0);
 }

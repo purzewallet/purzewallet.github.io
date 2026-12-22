@@ -11,53 +11,60 @@ It supports everyday wallet operations, HD and single-address wallets, CashToken
 ### Wallets
 
 - Create HD or single-address wallets
-- Import recovery phrases
-- Switch between wallets
+- Import a recovery phrase or a WIF private key
+- Switch between wallets and move BCH or CashTokens between them
 - Select common BCH derivation presets or enter a custom derivation path
-- Scan common derivation paths for existing balances
+- Scan derivation paths for missing funds, then consolidate or sweep them
 - Duplicate-wallet detection during import and restore
-- Switch between Mainnet and Chipnet
+- Switch between Mainnet and Chipnet (Advanced mode)
 
 ### Assets and transactions
 
 - View BCH, CashTokens, and NFT collectibles
-- Send and receive BCH or CashTokens
+- Send and receive BCH or CashTokens, with QR code scanning for recipients
 - Copy addresses and generate receive QR codes
-- View asset balances and transaction history
-- Hide or mark tokens as favorites
-- View NFT collection and item details
+- View asset balances and activity history
+- Hide or favorite tokens
+- View NFT collection and item details, and optionally mint NFTs
+- Burn tokens, or clean up token dust by burning or selling it
+- Choose a block explorer, or enter custom explorer links (Advanced mode)
 
 ### DeFi
 
-- Browse and manage supported Cauldron liquidity positions
-- Swap through supported liquidity integrations
+DeFi tools are intended for Mainnet. The Cauldron tab and the order, grid, and Autopilot screens require Advanced mode.
+
+- Swap BCH and CashTokens through Cauldron pools, with no added Purze fee
+- View Cauldron liquidity positions, open or add to pools, and withdraw
 - Create and manage limit orders
-- Use the auto-spot-grid trading interface
-- Preview transaction details before confirmation
+- Run Auto Spot Grids
+- Autopilot (experimental): automated BCH → token → BCH rounds with user-set limits, plus run reports and history
+- Guanaco swaps (beta): compare with Cauldron and swap through Guanaco pools; off by default, Advanced mode only
+
+> Limit orders, grids, and Autopilot run in your browser. They trade only while Purze is open with the wallet unlocked. Funds are reserved by the app, not escrowed on-chain.
 
 ### dApp connections
 
-- Connect to dApps with WalletConnect
-- Pair dApps through WizardConnect
+- Pair dApps through WizardConnect (HD wallets)
+- Connect to dApps with WalletConnect (Advanced mode)
 - Review connection and transaction requests before approval
 - View active sessions and disconnect them
 
 ### Backups and privacy
 
 - Keep wallet state in browser storage
-- Create and restore an encrypted Nostr backup with a separate vault passphrase
+- Create and restore an encrypted Nostr backup with a separate vault passphrase (Advanced mode)
 - Prevent accidental duplicate imports
-- Review signing requests and dApp activity before execution
 
 ### Interface
 
 - Mobile-first, compact purple-and-black design
-- Simple and advanced settings modes
-- Light and dark interface themes
+- Simple mode (default for new installs) and Advanced mode
+- Dark and light themes, and a choice of interface font
+- Bottom navigation: Dashboard, Swap, Send, Receive, Activity
+- Installable as a standalone web app (the service worker caches nothing, so it does not work offline)
 - Configurable notifications
-- Token receive alerts resolve metadata before displaying symbols/names and decimal-adjusted amounts; unregistered tokens use a shortened category ID.
-- Optional live BCH price and allocation views
-- Sticky quick-action bar
+- Token receive alerts resolve metadata before displaying symbols/names and decimal-adjusted amounts; unregistered tokens use a shortened category ID
+- Live BCH price with a choice of fiat currency, and a fund allocation chart
 
 ## Technology
 
@@ -65,10 +72,13 @@ It supports everyday wallet operations, HD and single-address wallets, CashToken
 - TypeScript
 - Vite
 - mainnet-js
-- IndexedDB browser storage
+- Browser storage (IndexedDB and localStorage)
 - Reown WalletKit and WalletConnect
 - WizardConnect
 - libauth
+- Cauldron (`@cashlab/cauldron`)
+- Nostr (`nostr-tools`)
+- Lightweight Charts
 - Font Awesome
 
 ## Getting started
@@ -108,21 +118,32 @@ npm run preview
 | --- | --- |
 | `npm run dev` | Start the Vite development server |
 | `npm run build` | Build the app for production |
+| `npm run build:analyze` | Build and write a bundle report to `dist/stats.html` |
 | `npm run preview` | Preview the production build locally |
-| `npm run build:analyze` | Build with bundle analysis enabled |
+| `npm run typecheck` | Type-check with `vue-tsc` |
 | `npm run test:limit-orders` | Run limit-order self-tests |
 | `npm run test:auto-grid` | Run auto-grid self-tests |
-| `npm run test:swap` | Run swap self-tests |
-| `npm run test:format` | Run compact-number formatting self-tests |
-| `npm run test:nft` | Run NFT and NFT-sweep self-tests |
-| `npm run test:cauldron-token-list` | Run Cauldron token-list self-tests |
-| `npm run test:wizardconnect` | Run WizardConnect self-tests |
+
+`package.json` also defines other `test:*` scripts. Their test files are not included in this repository, so those commands will fail.
+
+## External services
+
+The app connects directly to third-party services, including:
+
+- Electrum/Fulcrum servers, through mainnet-js defaults and the app's own connections
+- Cauldron and the Riften Labs indexer (pools and token prices)
+- Guanaco's indexer (Guanaco pools)
+- Paytaca BCMR (token metadata) and public IPFS gateways (images)
+- Public price and exchange-rate APIs
+- WalletConnect and WizardConnect relays
+- Nostr relays (optional backup)
 
 ## Project structure
 
 ```text
 .
-├── public/              # Static assets and web manifest
+├── docs/                # Integration notes
+├── public/              # Static assets, web manifest, and service worker
 ├── src/
 │   ├── App.vue          # Application shell and primary wallet flows
 │   ├── components/      # Interface and feature components
@@ -130,7 +151,7 @@ npm run preview
 │   ├── lib/             # Wallet, DeFi, NFT, and protocol utilities
 │   ├── stores/          # Protocol session state
 │   └── styles/          # Theme and layout styles
-├── tests/               # Focused self-tests
+├── tests/               # Limit-order and auto-grid self-tests
 ├── index.html
 ├── package.json
 ├── vite.config.ts
@@ -139,9 +160,11 @@ npm run preview
 
 ## Deployment
 
-The repository includes a GitHub Actions workflow that builds the Vite application and deploys the `dist` directory to GitHub Pages.
+`npm run build` writes a static site to `dist/`, which can be hosted on any static web host.
 
-The app can also be hosted on any static web host that serves `index.html` for the application entry point.
+When the `GITHUB_REPOSITORY` environment variable is set (as in GitHub Actions) and the repository name does not end in `.github.io`, Vite sets the base path to `/<repository>/`. This repository does not include a deployment workflow.
+
+The web manifest and service worker registration use root paths, so installing the app may not work correctly from a sub-path.
 
 ## Security
 
@@ -157,7 +180,7 @@ The app can also be hosted on any static web host that serves `index.html` for t
 
 1. Fork the repository and create a feature branch.
 2. Make focused changes and add or update relevant self-tests.
-3. Run `npm run build` and the applicable test scripts.
+3. Run `npm run typecheck`, `npm run build`, and the applicable test scripts.
 4. Open a pull request with a clear summary and testing notes.
 
 ## License

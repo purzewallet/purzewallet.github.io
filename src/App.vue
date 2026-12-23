@@ -13408,9 +13408,10 @@ function toggleWalletPin(name: string) {
   setPinnedWallets(pinnedWallets.value.includes(name) ? pinnedWallets.value.filter((n) => n !== name) : [...pinnedWallets.value, name]);
 }
 
-/** Privacy mode: blank out decimal figures inside a sentence, keeping the words. */
+/** Privacy mode: drop the " · " parts of a status line that carry an amount. */
 function maskDecimals(text: string): string {
-  return walletFiguresHidden.value ? text.replace(/[+\-−]?\d[\d,]*\.[\d₀-₉]+/g, '••••') : text;
+  if (!walletFiguresHidden.value) return text;
+  return text.split(' · ').filter((part) => !/\d\.[\d₀-₉]/.test(part)).join(' · ') || 'Running';
 }
 
 function toggleWalletFiguresHidden() {
@@ -14847,10 +14848,15 @@ onBeforeUnmount(() => {
         <div class="balance-actions">
           <button type="button" class="btn btn-primary" @click="openSendAssetModalForBch"><FontAwesomeIcon :icon="['fas', 'arrow-up']" /> Pay</button>
           <button type="button" class="btn btn-ghost" @click="openReceiveModal()"><FontAwesomeIcon :icon="['fas', 'arrow-down']" /> Receive</button>
-          <button v-if="isAdvancedMode || showDashTools" type="button" class="btn btn-ghost balance-more" :aria-expanded="dashToolsExpanded" aria-controls="dashboard-trading-tools" aria-label="More tools" title="More tools" @click="dashToolsExpanded = !dashToolsExpanded">
-            <FontAwesomeIcon :icon="['fas', 'bars']" /><span class="sr-only">More tools</span>
-          </button>
         </div>
+        <button v-if="isAdvancedMode || showDashTools" type="button" class="btn btn-ghost tools-toggle" :aria-expanded="dashToolsExpanded" aria-controls="dashboard-trading-tools" @click="dashToolsExpanded = !dashToolsExpanded">
+          <FontAwesomeIcon :icon="['fas', 'chart-line']" aria-hidden="true" />
+          <span class="tools-toggle-text">
+            <strong>{{ dashToolsExpanded ? 'Hide trading tools' : 'Show trading tools' }}</strong>
+            <small>{{ isAdvancedMode ? 'Orders, Trade, Autopilot, Allocation' : 'Orders and grids' }}</small>
+          </span>
+          <FontAwesomeIcon :icon="['fas', 'chevron-down']" class="tools-toggle-caret" aria-hidden="true" />
+        </button>
       </section>
 
       <!-- Healthy order status lives on the tool tiles below; only warnings get a banner. A live Autopilot run always shows one, so it stays visible without opening the tools menu. -->
@@ -19120,10 +19126,9 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* Privacy mode: amounts keep their space but show dots, so screenshots are safe to share. */
+/* Privacy mode: each amount becomes a soft bar in its own colour, so screenshots are safe to share. */
 .amounts-hidden .balance-value,
 .amounts-hidden .balance-fiat,
-.amounts-hidden .balance-sub,
 .amounts-hidden .asset-value,
 .amounts-hidden .asset-sub,
 .amounts-hidden .token-amount,
@@ -19132,12 +19137,22 @@ onBeforeUnmount(() => {
 .amounts-hidden .orders-cell:nth-child(3),
 .amounts-hidden .orders-pnl-summary strong,
 .amounts-hidden [data-private] {
-  visibility: hidden;
-  position: relative;
+  font-size: 0 !important;
+}
+.amounts-hidden .balance-value > :not(.delta),
+.amounts-hidden .balance-fiat > :not(.delta),
+.amounts-hidden .asset-value > :not(.delta),
+.amounts-hidden .asset-sub > :not(.delta),
+.amounts-hidden .token-amount > :not(.delta),
+.amounts-hidden .locked-token-amount > :not(.delta),
+.amounts-hidden .tx-amount > :not(.delta),
+.amounts-hidden .orders-cell:nth-child(3) > :not(.delta),
+.amounts-hidden .orders-pnl-summary strong > :not(.delta),
+.amounts-hidden [data-private] > :not(.delta) {
+  display: none !important;
 }
 .amounts-hidden .balance-value::after,
 .amounts-hidden .balance-fiat::after,
-.amounts-hidden .balance-sub::after,
 .amounts-hidden .asset-value::after,
 .amounts-hidden .asset-sub::after,
 .amounts-hidden .token-amount::after,
@@ -19146,25 +19161,83 @@ onBeforeUnmount(() => {
 .amounts-hidden .orders-cell:nth-child(3)::after,
 .amounts-hidden .orders-pnl-summary strong::after,
 .amounts-hidden [data-private]::after {
-  content: '••••';
-  visibility: visible;
-  position: absolute;
-  inset: 0 auto auto 0;
-  white-space: nowrap;
+  content: '';
+  display: inline-block;
+  width: var(--mask-w);
+  height: var(--mask-h);
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.2;
+  vertical-align: middle;
 }
-.amounts-hidden .balance-value::after,
-.amounts-hidden .balance-fiat::after,
-.amounts-hidden .balance-sub::after {
-  left: 50%;
-  transform: translateX(-50%);
+.amounts-hidden .balance-value { --mask-w: 150px; --mask-h: 30px; }
+.amounts-hidden .balance-fiat { --mask-w: 72px; --mask-h: 12px; }
+.amounts-hidden .asset-value { --mask-w: 52px; --mask-h: 12px; }
+.amounts-hidden .asset-sub { --mask-w: 76px; --mask-h: 9px; }
+.amounts-hidden .token-amount { --mask-w: 140px; --mask-h: 26px; }
+.amounts-hidden .locked-token-amount { --mask-w: 72px; --mask-h: 11px; }
+.amounts-hidden .tx-amount { --mask-w: 64px; --mask-h: 11px; }
+.amounts-hidden .orders-cell:nth-child(3) { --mask-w: 44px; --mask-h: 11px; }
+.amounts-hidden .orders-pnl-summary strong { --mask-w: 72px; --mask-h: 11px; }
+.amounts-hidden [data-private] { --mask-w: 64px; --mask-h: 11px; }
+.amounts-hidden .balance-value {
+  align-self: center;
 }
-.amounts-hidden .asset-value::after {
-  left: auto;
-  right: 0;
+.amounts-hidden .balance-fiat .delta {
+  font-size: 0.875rem;
+  margin-left: 8px;
+}
+.amounts-hidden .balance-sub {
+  display: none;
 }
 .amounts-hidden .private-blur,
 .amounts-hidden .cauldron-tab-btn .tab-sub {
   filter: blur(9px);
   user-select: none;
+}
+</style>
+
+<style>
+.balance-card .balance-actions {
+  display: flex;
+}
+.balance-card .balance-actions > .btn {
+  flex: 1;
+}
+.balance-card .tools-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+}
+.tools-toggle-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.tools-toggle-text small {
+  font-weight: 400;
+  opacity: 0.7;
+}
+.tools-toggle-caret {
+  transition: transform 0.2s;
+}
+.tools-toggle[aria-expanded='true'] .tools-toggle-caret {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tools-toggle-caret {
+    transition: none;
+  }
+}
+</style>
+
+<style>
+/* The logo's pale line art washes out on light backgrounds. */
+.app-shell[data-theme='light'] .brand-logo {
+  filter: brightness(0.55) saturate(2.6);
 }
 </style>

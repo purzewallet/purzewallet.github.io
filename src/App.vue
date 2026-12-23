@@ -13408,6 +13408,11 @@ function toggleWalletPin(name: string) {
   setPinnedWallets(pinnedWallets.value.includes(name) ? pinnedWallets.value.filter((n) => n !== name) : [...pinnedWallets.value, name]);
 }
 
+/** Privacy mode: blank out decimal figures inside a sentence, keeping the words. */
+function maskDecimals(text: string): string {
+  return walletFiguresHidden.value ? text.replace(/[+\-−]?\d[\d,]*\.[\d₀-₉]+/g, '••••') : text;
+}
+
 function toggleWalletFiguresHidden() {
   walletFiguresHidden.value = !walletFiguresHidden.value;
 }
@@ -14709,7 +14714,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="app-shell" :data-theme="theme" :data-mode="settingsMode" :data-font="fontPreference">
+  <main class="app-shell" :data-theme="theme" :data-mode="settingsMode" :data-font="fontPreference" :class="{ 'amounts-hidden': walletFiguresHidden }">
     <!-- ===================================================================
          SCREEN 1 - DASHBOARD
          =================================================================== -->
@@ -14724,6 +14729,9 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div class="header-actions">
+          <button type="button" class="hdr-btn" :aria-pressed="walletFiguresHidden" :aria-label="walletFiguresHidden ? 'Show amounts' : 'Hide amounts'" :title="walletFiguresHidden ? 'Show amounts' : 'Hide amounts'" @click="toggleWalletFiguresHidden">
+            <FontAwesomeIcon :icon="['fas', walletFiguresHidden ? 'eye-slash' : 'eye']" />
+          </button>
           <div class="notification-wrap" ref="notificationMenuEl">
             <button
               type="button"
@@ -14847,7 +14855,7 @@ onBeforeUnmount(() => {
 
       <!-- Healthy order status lives on the tool tiles below; only warnings get a banner. A live Autopilot run always shows one, so it stays visible without opening the tools menu. -->
       <p v-if="activeWallet && limitOrderMonitor && limitOrderMonitor.tone !== 'ok'" class="limit-order-monitor" :class="`monitor-${limitOrderMonitor.tone}`" role="status">{{ limitOrderMonitor.text }}</p>
-      <button v-if="activeWallet && autopilotBanner" type="button" class="limit-order-monitor autopilot-banner" :class="`monitor-${autopilotBanner.tone}`" :title="autopilotBanner.title" @click="openAutopilot"><AutopilotLogo :size="14" :engaged="autopilotBanner.tone === 'ok'" /><span class="autopilot-banner-text">{{ autopilotBanner.text }}</span></button>
+      <button v-if="activeWallet && autopilotBanner" type="button" class="limit-order-monitor autopilot-banner" :class="`monitor-${autopilotBanner.tone}`" :title="autopilotBanner.title" @click="openAutopilot"><AutopilotLogo :size="14" :engaged="autopilotBanner.tone === 'ok'" /><span class="autopilot-banner-text">{{ maskDecimals(autopilotBanner.text) }}</span></button>
 
       <!-- Advanced trading tools stay one tap away without dominating the wallet overview. -->
       <nav v-if="dashToolsExpanded" id="dashboard-trading-tools" class="dash-tools" aria-label="Trading tools">
@@ -14864,7 +14872,7 @@ onBeforeUnmount(() => {
         <button v-if="isAdvancedMode" type="button" class="dash-tool dash-tool-autopilot" :class="{ 'is-live': dashAutopilot, 'is-warn': dashAutopilot?.warn }" :title="dashAutopilot ? dashAutopilot.title : 'Autopilot: Set the target. Autopilot does the rounds.'" @click="openAutopilot">
           <span class="dash-tool-icon"><AutopilotLogo :size="26" :engaged="!!dashAutopilot && !dashAutopilot.warn" /></span>
           <span class="dash-tool-label">Autopilot</span>
-          <span class="dash-tool-sub" :class="dashAutopilot ? (dashAutopilot.positive ? 'positive' : 'negative') : ''">{{ dashAutopilot ? dashAutopilot.gain : 'Set up' }}</span>
+          <span class="dash-tool-sub" :class="dashAutopilot ? (dashAutopilot.positive ? 'positive' : 'negative') : ''">{{ dashAutopilot ? maskDecimals(dashAutopilot.gain) : 'Set up' }}</span>
           <span v-if="dashAutopilot" class="dash-tool-bar"><span :style="{ width: `${dashAutopilot.progress}%` }"></span></span>
         </button>
         <button v-if="isAdvancedMode" type="button" class="dash-tool" :disabled="assetItems.length === 0" title="Fund allocation" @click="openAllocationChartModal">
@@ -14914,6 +14922,7 @@ onBeforeUnmount(() => {
         @enable-minting="enableNftMintingFromViewer"
       />
 
+      <div class="private-blur">
       <CauldronTab
         v-if="activeWallet && showCauldronTab && dashTab === 'cauldron'"
         :groups="cauldronGroups"
@@ -14934,6 +14943,7 @@ onBeforeUnmount(() => {
         @create-pool="openCauldronDeposit('create')"
         @dismiss-disclaimer="dismissCauldronDisclaimer"
       />
+      </div>
 
       <div v-if="tradingPaused" class="trading-paused-banner" role="status">
         <span><FontAwesomeIcon :icon="['fas', 'pause']" aria-hidden="true" /> Trading is paused</span>
@@ -15061,7 +15071,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="token-market-stat">
             <span>USD value</span>
-            <strong>{{ isChipnet ? 'No market value' : detailAsset.usdValueText }}</strong>
+            <strong data-private>{{ isChipnet ? 'No market value' : detailAsset.usdValueText }}</strong>
           </div>
         </div>
         <div
@@ -19106,5 +19116,55 @@ onBeforeUnmount(() => {
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
+}
+</style>
+
+<style>
+/* Privacy mode: amounts keep their space but show dots, so screenshots are safe to share. */
+.amounts-hidden .balance-value,
+.amounts-hidden .balance-fiat,
+.amounts-hidden .balance-sub,
+.amounts-hidden .asset-value,
+.amounts-hidden .asset-sub,
+.amounts-hidden .token-amount,
+.amounts-hidden .locked-token-amount,
+.amounts-hidden .tx-amount,
+.amounts-hidden .orders-cell:nth-child(3),
+.amounts-hidden .orders-pnl-summary strong,
+.amounts-hidden [data-private] {
+  visibility: hidden;
+  position: relative;
+}
+.amounts-hidden .balance-value::after,
+.amounts-hidden .balance-fiat::after,
+.amounts-hidden .balance-sub::after,
+.amounts-hidden .asset-value::after,
+.amounts-hidden .asset-sub::after,
+.amounts-hidden .token-amount::after,
+.amounts-hidden .locked-token-amount::after,
+.amounts-hidden .tx-amount::after,
+.amounts-hidden .orders-cell:nth-child(3)::after,
+.amounts-hidden .orders-pnl-summary strong::after,
+.amounts-hidden [data-private]::after {
+  content: '••••';
+  visibility: visible;
+  position: absolute;
+  inset: 0 auto auto 0;
+  white-space: nowrap;
+}
+.amounts-hidden .balance-value::after,
+.amounts-hidden .balance-fiat::after,
+.amounts-hidden .balance-sub::after {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.amounts-hidden .asset-value::after {
+  left: auto;
+  right: 0;
+}
+.amounts-hidden .private-blur,
+.amounts-hidden .cauldron-tab-btn .tab-sub {
+  filter: blur(9px);
+  user-select: none;
 }
 </style>

@@ -12,6 +12,7 @@
     "test:auto-grid": "tsx tests/autoSpotGrid.selftest.ts",
     "test:dust": "tsx tests/dustCleanup.selftest.ts",
     "test:autopilot": "tsx tests/autopilot.selftest.ts",
+    "test:autopilot-resume": "tsx tests/autopilotResume.selftest.ts",
     "test:autopilot-assist": "tsx tests/autopilotAssist.selftest.ts && tsx tests/autopilotHistory.selftest.ts",
     "test:recipient-qr": "tsx tests/recipientQr.selftest.ts",
     "test:notifications": "tsx tests/notifications.selftest.ts",

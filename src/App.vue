@@ -25,6 +25,7 @@ import { buildWalletList, forEachWithLimit, isWalletEmpty, parseWalletFigures, s
 import { GRID_MONITOR_GAP_MS, GRID_TRADE_SPACING_MS, gridBelowFloor, gridDropGuard, type GridDropGuard } from './lib/defi/gridSafety';
 import { assistFindings, applyAssistPatch, AUTOPILOT_FUND_SHARE_CHIPS, fundFromSharePercent, fundSharePercent, projectAutopilotPlan, spendableBreakdown, type AssistFinding } from './lib/defi/autopilotAssist';
 import { tuningSuggestions, type TuningSuggestion } from './lib/autopilotHistory';
+import { autopilotHoldBlocksOrder, observeAutopilot, observeTrading, rebaseGridReference, type AutopilotWatch, type TradingWatch } from './lib/defi/autopilotResume';
 import { deleteReport, notePick, recordAutopilot, recordGrid, recordLimit, runReports, saveReports } from './lib/runRecorder';
 import { ADDRESS_PLACEHOLDER, CUSTOM_EXPLORER_STORAGE_KEY, DEFAULT_EXPLORER_ID, EXPLORER_STORAGE_KEY, EXPLORERS, TX_PLACEHOLDER, explorerAddressUrl, explorerTxUrl, isExplorerId, isValidExplorerTemplate, readCustomExplorer, readSavedExplorerId, saveCustomExplorer, saveExplorerId, type CustomExplorer, type ExplorerId } from './lib/explorers';
 import DerivationPicker, { type DerivationChoice } from './components/DerivationPicker.vue';
@@ -59,7 +60,7 @@ import { useCauldron, type CauldronContext } from './composables/useCauldron';
 import { cauldronChainPublicKeyHashes, fetchCauldronPools, mapConcurrent, positionValueSats, publicKeyHashFromAddress, totalValueSats, type CauldronPosition, type CauldronUtxo } from './lib/defi/cauldronPools';
 import { formatFixedDecimal, isLimitPriceTriggered, isTradeWithinLimit, MAX_PRICE_IMPACT_BPS, LIMIT_PRICE_DECIMALS, LIMIT_PRICE_SCALE, limitOrderMarketRelation, limitPriceFromMarketOffset, marketPriceBchScaledFromSatsPerUnit, maxSpendAtLimitSats, parseFixedDecimal, type LimitOrder, type LimitOrderSide } from './lib/defi/limitOrderMath';
 import { CAULDRON_TOKEN_LIST_BROWSE_LIMIT, fetchCauldronPriceHistory, fetchCauldronTokenMarket, fetchCauldronTokens, fetchCauldronTokensByIds, isCauldronTokenId, type CauldronListedToken, type CauldronTokenMarket } from './lib/defi/cauldronTokenList';
-import { autoSpotGridCanStopAndSell, autoSpotGridExitLabel, autoSpotGridHoldingAmountRaw, autoSpotGridExitReason, autoSpotGridPendingTradeExpired, autoSpotGridPendingTriggers, autoSpotGridRangeState, sellFromAutoSpotGridLots, autoSpotGridTradeLimitPrice, autoSpotGridTradeToleranceBps, planAutoSpotGrid, AUTO_GRID_ARMED_RETRY_WINDOW_MS, AUTO_GRID_DEFAULT_INTERVALS, AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS, AUTO_GRID_PRESETS, AUTO_GRID_TRADE_TOLERANCE_OPTIONS, autoSpotGridPreset, type AutoSpotGridPresetId, calculateAutoSpotGridPnlSats, calculateGridLevels, GRID_PRICE_DECIMALS, maxAutoSpotGridIntervalsForInvestment, minAutoSpotGridInvestmentSats, LEGACY_GRID_PRICE_DECIMALS, gridPriceBchScaledFromUsd, marketPriceUsdScaledFromSatsPerUnit, satsToUsdCents, suggestAutoSpotGridPriceRange, tokenAmountForBchBudgetSats, usdCentsToSats, type AutoSpotGrid, type AutoSpotGridExitReason, type AutoSpotGridLot, type AutoSpotGridPendingTrigger, type AutoSpotGridTrade } from './lib/defi/autoSpotGrid';
+import { autoSpotGridCanStopAndSell, autoSpotGridExitLabel, autoSpotGridHoldingAmountRaw, autoSpotGridExitReason, autoSpotGridPendingTradeExpired, autoSpotGridPendingTriggers, autoSpotGridRangeState, sellFromAutoSpotGridLots, autoSpotGridTradeLimitPrice, autoSpotGridTradeToleranceBps, justSoldGridLine, AUTO_GRID_ROUND_FEE_SATS, autoSpotGridRoundGainSats, balancedAutoSpotGridIntervals, planAutoSpotGrid, AUTO_GRID_ARMED_RETRY_WINDOW_MS, AUTO_GRID_DEFAULT_INTERVALS, AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS, AUTO_GRID_PRESETS, AUTO_GRID_TRADE_TOLERANCE_OPTIONS, autoSpotGridPreset, type AutoSpotGridPresetId, calculateAutoSpotGridPnlSats, calculateGridLevels, GRID_PRICE_DECIMALS, maxAutoSpotGridIntervalsForInvestment, minAutoSpotGridInvestmentSats, LEGACY_GRID_PRICE_DECIMALS, gridPriceBchScaledFromUsd, marketPriceUsdScaledFromSatsPerUnit, satsToUsdCents, suggestAutoSpotGridPriceRange, tokenAmountForBchBudgetSats, usdCentsToSats, type AutoSpotGrid, type AutoSpotGridExitReason, type AutoSpotGridLot, type AutoSpotGridPendingTrigger, type AutoSpotGridTrade } from './lib/defi/autoSpotGrid';
 import { fetchPoolTokenReserveRaw, clearPoolTokenReserveCache } from './lib/defi/cauldronPoolDepth';
 import { recommendationCandidates, scoreRecommendation, topRecommendations, type RecommendationResult } from './lib/defi/pickerRecommendation';
 import { AUTOPILOT_BLOCK_AFTER_EXIT_MS, AUTOPILOT_BLOCK_AFTER_NO_FILL_MS, AUTOPILOT_DEFAULT_BUY_TIMEOUT_MINUTES, AUTOPILOT_DEFAULT_MAX_LOSS_PERCENT, AUTOPILOT_DEFAULT_MIN_TVL_BCH, AUTOPILOT_DEFAULT_PATIENCE_HOURS, AUTOPILOT_DEFAULT_ROUND_GAIN_PERCENT, AUTOPILOT_DEFAULT_ROUND_STOP_PERCENT, AUTOPILOT_DEFAULT_TARGET_PERCENT, AUTOPILOT_ENTRY_PREMIUM_BPS, AUTOPILOT_HISTORY_HOURS_AGO, AUTOPILOT_HISTORY_LIMIT, AUTOPILOT_LOW_TVL_WARNING_SATS, AUTOPILOT_MIN_24H_MOVE_PERCENT, AUTOPILOT_MIN_POOL_SUPPLY_SHARE_PERCENT, AUTOPILOT_ROUND_FEE_SATS, autopilotBuyAccounting, autopilotBuyLimitPriceScaled, autopilotOrderNeedsRecovery, autopilotSellAccounting, canAllowBelowMinTvl, autopilotConfigFromSettings, autopilotInputFromConfig, autopilotExitLimitPriceScaled, canEditAutopilotRun, parseAutopilotEdit, autopilotSellLimitPriceScaled, autopilotSettingsFromConfig, averagePriceScaled, decideAutopilotSell, evaluateAutopilotCandidate, formatSharePercent, hasBuyTimedOut, holdingValueSats, isAutopilotGoalReached, isQuietCandidate, isAutopilotTokenBlocked, lossCapFloorSats, matchAutopilotPreset, parseAutopilotSettings, parseStoredAutopilotRun, poolSupplySharePercent, pruneAutopilotBlocked, rankAutopilotCandidates, scoreAutopilotHistory, sortByMovement, suggestAutopilotPresets, targetGainSats, topMoverCategories, type AutopilotCandidate, type AutopilotPreset, type AutopilotPresetId, type AutopilotRoundOutcome, type AutopilotRoundRecord, type AutopilotRun, type AutopilotSettings, type AutopilotSettingsInput } from './lib/defi/autopilot';
@@ -3923,6 +3924,112 @@ function formatSignedBch(sats: bigint): string {
   return `${sats > 0n ? '+' : sats < 0n ? '-' : ''}${formatBchFromSats(sats < 0n ? -sats : sats)}`;
 }
 
+// --- Ask before trading again after a break ----------------------------------------------------------
+const AUTOPILOT_WATCH_STORAGE_KEY = 'purze.autopilotWatch.v1';
+const autopilotWatch = ref<AutopilotWatch | null>(loadAutopilotWatch());
+
+function loadAutopilotWatch(): AutopilotWatch | null {
+  try {
+    const value = JSON.parse(localStorage.getItem('purze.autopilotWatch.v1') ?? 'null');
+    return value && typeof value.runId === 'string' && Number.isFinite(value.seenAt)
+      ? { runId: value.runId, seenAt: value.seenAt, heldSince: Number.isFinite(value.heldSince) ? value.heldSince : null }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveAutopilotWatch(watch: AutopilotWatch | null) {
+  autopilotWatch.value = watch;
+  try {
+    if (watch) localStorage.setItem(AUTOPILOT_WATCH_STORAGE_KEY, JSON.stringify(watch));
+    else localStorage.removeItem(AUTOPILOT_WATCH_STORAGE_KEY);
+  } catch {
+    // Kept in memory; a reload then judges the break from the round's own start time.
+  }
+}
+
+/** Call before any Autopilot decision or trade. True while it must wait for the person. */
+function autopilotIsHeld(): boolean {
+  const run = autopilotRun.value;
+  // Between rounds there is nothing priced in the past: the next scan reads fresh prices.
+  // An Emergency stop is the person's own instruction, so it is never held.
+  if (!run || run.status !== 'running' || !run.round) {
+    if (autopilotWatch.value) saveAutopilotWatch(null);
+    return false;
+  }
+  if (run.paused || tradingPaused.value) return false; // judged when resumed
+  if (document.visibilityState !== 'visible') return !!autopilotWatch.value?.heldSince;
+  const watch = observeAutopilot(autopilotWatch.value, run.id, run.round.phaseStartedAt, Date.now());
+  saveAutopilotWatch(watch);
+  return watch.heldSince !== null;
+}
+
+/** The held round, with what would happen at the current price. Null when nothing is waiting. */
+const autopilotHoldPrompt = computed(() => {
+  const run = autopilotRun.value;
+  const watch = autopilotWatch.value;
+  const round = run?.round;
+  if (!run || run.status !== 'running' || run.paused || !round || watch?.runId !== run.id || watch.heldSince === null) return null;
+  const name = round.symbol ?? round.name;
+  const away = formatAutopilotDuration(Date.now() - watch.heldSince);
+  if (round.phase === 'buying') {
+    return { buying: true, ready: true, text: `Autopilot was away ${away}. The ${name} buy was priced before that.` };
+  }
+  const price = autopilotMarketUpdatedAt.value > watch.heldSince ? autopilotMarketScaled.value : null;
+  if (price === null || !round.entryPriceBch || !round.tokenAmountRaw) {
+    return { buying: false, ready: false, text: `Autopilot was away ${away}. Getting the current ${name} price…` };
+  }
+  const settings = autopilotSettingsFromConfig(run.config);
+  const entry = parseFixedDecimal(round.entryPriceBch, LIMIT_PRICE_DECIMALS);
+  const position = autopilotOpenPosition(round);
+  const change = Number(((price - entry) * 10_000n) / entry) / 100;
+  // now = sellStartedAt leaves patience out: the time away never counts against the round.
+  const decision = decideAutopilotSell({
+    now: round.phaseStartedAt, sellStartedAt: round.phaseStartedAt, patienceMs: settings.patienceMs,
+    entryPriceScaled: entry, roundStopBps: settings.roundStopBps, marketPriceScaled: price,
+    tokenAmountRaw: position.tokensRaw, tokenDecimals: round.decimals,
+    cashSats: BigInt(run.cashSats) + position.soldSats,
+    fundSats: settings.fundSats, maxLossHundredths: settings.maxLossHundredths,
+  });
+  const next = round.phase === 'exiting'
+    ? 'Continuing sells at the current market price.'
+    : decision.kind === 'exit'
+      ? `Continuing sells at market now: ${decision.text}. To keep the tokens, use Emergency stop.`
+      : 'Continuing keeps your sell target and restarts the patience timer.';
+  return { buying: false, ready: true, text: `Autopilot was away ${away}. ${name} is ${change >= 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(2)}% from your buy. ${next}` };
+});
+
+function continueAutopilotAfterBreak() {
+  const run = autopilotRun.value;
+  if (!run?.round) return;
+  const now = Date.now();
+  updateAutopilotRun({ round: { ...run.round, phaseStartedAt: now }, message: 'Continuing with current prices…' });
+  saveAutopilotWatch({ runId: run.id, seenAt: now, heldSince: null });
+  void checkLimitOrders();
+  void autopilotTick();
+}
+
+function rescanAutopilotAfterBreak() {
+  const run = autopilotRun.value;
+  const round = run?.round;
+  if (!run || !round || round.phase !== 'buying') return;
+  let order = limitOrders.value.find((candidate) => candidate.id === round.buyOrderId);
+  if (order?.status === 'executing') return;
+  // Anything already bought is kept and gets its sell target as usual.
+  if (order) order = autopilotCloseSplitBuy(order);
+  if (order?.status === 'filled') {
+    continueAutopilotAfterBreak();
+    return;
+  }
+  if (order?.transactionIds.length) return; // something was broadcast: leave it to the recovery checks
+  if (order?.status === 'active' && !updateLimitOrder(order.id, { status: 'cancelled', message: 'Autopilot: outdated buy cancelled by you' })) return;
+  updateAutopilotRun({ round: null, message: `Round ${round.n}: outdated buy cancelled, scanning again` });
+  saveAutopilotWatch(null);
+  autopilotNextScanAt = 0;
+  void autopilotTick();
+}
+
 function autopilotIsLive(run: AutopilotRun | null): run is AutopilotRun {
   return !!run && (run.status === 'running' || run.status === 'stopping' || run.status === 'attention');
 }
@@ -4432,6 +4539,7 @@ async function autopilotTickRound(run: AutopilotRun, wallet: Wallet | HDWallet) 
   if (round.phase === 'buying') {
     let order = limitOrders.value.find((candidate) => candidate.id === round.buyOrderId);
     if (order?.status === 'executing') return;
+    if (order?.status === 'active' && autopilotIsHeld()) return;
     if (order && (order.status !== 'active' || hasBuyTimedOut(Date.now(), round.phaseStartedAt, settings.buyTimeoutMs))) {
       order = autopilotCloseSplitBuy(order);
     }
@@ -4470,6 +4578,7 @@ async function autopilotTickRound(run: AutopilotRun, wallet: Wallet | HDWallet) 
   }
   if (order?.status === 'executing') return;
   if (order?.status === 'cancelled' && order.message?.startsWith('Autopilot:') && round.phase === 'selling') {
+    if (autopilotIsHeld()) return;
     // Autopilot cancelled this sell to exit at market but could not place the exit yet: try again.
     await autopilotBeginExit(autopilotRun.value ?? run, wallet, round.exitReason ?? 'patience', 'retrying the exit');
     return;
@@ -4482,6 +4591,10 @@ async function autopilotTickRound(run: AutopilotRun, wallet: Wallet | HDWallet) 
     return;
   }
   if (round.phase === 'exiting') {
+    if (autopilotIsHeld()) {
+      await autopilotMarketPriceScaled(round.category, round.decimals); // for the prompt
+      return;
+    }
     await autopilotRepriceExit(order);
     return; // waiting for the market exit to fill
   }
@@ -4492,6 +4605,7 @@ async function autopilotTickRound(run: AutopilotRun, wallet: Wallet | HDWallet) 
     autopilotAttention('The round is missing its entry price. Check wallet activity');
     return;
   }
+  if (autopilotIsHeld()) return; // the price above feeds the prompt
   const position = autopilotOpenPosition(round);
   const decision = decideAutopilotSell({
     now: Date.now(),
@@ -4583,6 +4697,7 @@ async function autopilotTick() {
     setAutopilotMessage('Trading is paused. Autopilot waits until you resume trading.');
     return;
   }
+  autopilotIsHeld(); // notice a break before anything else runs
   autopilotTickBusy = true;
   try {
     const context = await resolveTradingWallet(first.walletName);
@@ -4675,7 +4790,7 @@ async function startAutopilot() {
       + `- A round is closed at market if the price falls ${formatFixedDecimal(settings.roundStopBps, 2)}% below its entry, or if it has not sold after ${Math.round(settings.patienceMs / 3_600_000)} h.\n`
       + `- A buy that has not filled after ${Math.round(settings.buyTimeoutMs / 60_000)} min is cancelled.\n`
       + `- If the fund falls to ${formatBchFromSats(floor)} BCH (${formatFixedDecimal(settings.maxLossHundredths, 2)}% lost), everything is sold back to BCH and Autopilot stops.\n`
-      + `- It only trades while Purze is open and this wallet is unlocked.\n`
+      + `- It only trades while Purze is open and this wallet is unlocked. After a break of more than 3 minutes, it asks before an open buy or a sale at market goes ahead.\n`
       + `- Emergency stop is always available.\n\n`
       + `Losses are possible. Start now?`,
     );
@@ -5191,7 +5306,7 @@ const autopilotView = computed(() => {
       `Reserved strategy funds: ${formatBchFromSats(cash)} BCH not currently committed to a buy${round?.tokenAmountRaw ? ', plus the round token position' : ''}`,
       `Total loss cap: ${formatFixedDecimal(settings.maxLossHundredths, 2)}% (stops and sells everything if the fund falls to ${formatBchFromSats(lossCapFloorSats(settings.fundSats, settings.maxLossHundredths))} BCH)`,
       `Each round: sells ${formatFixedDecimal(settings.roundGainBps, 2)}% above its buy; closed at market at -${formatFixedDecimal(settings.roundStopBps, 2)}% or after ${Math.round(settings.patienceMs / 3_600_000)} h`,
-      `Unfilled buys are cancelled after ${Math.round(settings.buyTimeoutMs / 60_000)} min. Runs only while Purze is open and this wallet is unlocked.`,
+      `Unfilled buys are cancelled after ${Math.round(settings.buyTimeoutMs / 60_000)} min. Runs only while Purze is open and this wallet is unlocked. After a break of more than 3 minutes, it asks first.`,
     ],
     recent: run.history.map((record) => ({
       cost: `${formatBchFromSats(BigInt(record.costSats))} → ${formatBchFromSats(BigInt(record.proceedsSats))} BCH`,
@@ -6315,7 +6430,7 @@ function loadSuggestedAutoSpotGridSettings(resetOtherSettings = false) {
     autoSpotGridLowUsd.value = formatFixedDecimal(suggestedRange.lowPriceUsdScaled, GRID_PRICE_DECIMALS);
     autoSpotGridHighUsd.value = formatFixedDecimal(suggestedRange.highPriceUsdScaled, GRID_PRICE_DECIMALS);
     if (resetOtherSettings) {
-      autoSpotGridQuantity.value = String(AUTO_GRID_DEFAULT_INTERVALS);
+      autoSpotGridQuantity.value = String(autoSpotGridPresetIntervals(autoSpotGridPreset('balanced')));
       autoSpotGridTakeProfitPercent.value = AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT;
       autoSpotGridStopLossPercent.value = AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT;
       autoSpotGridTradeToleranceBpsValue.value = AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS;
@@ -6326,6 +6441,37 @@ function loadSuggestedAutoSpotGridSettings(resetOtherSettings = false) {
     autoSpotGridFormError.value = `Could not load suggested settings: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
+
+/** Balanced picks its level count from the amount; the other presets are fixed. */
+function autoSpotGridPresetIntervals(preset: (typeof AUTO_GRID_PRESETS)[number]): number {
+  return preset.id === 'balanced'
+    ? balancedAutoSpotGridIntervals(autoSpotGridInvestmentSatsPreview.value, preset.rangePercent, preset.toleranceBps)
+    : preset.intervals;
+}
+
+// Keep Balanced in step with the amount, unless the level count was changed by hand.
+watch(() => autoSpotGridPresetIntervals(autoSpotGridPreset('balanced')), (next, previous) => {
+  const balanced = autoSpotGridPreset('balanced');
+  if (String(autoSpotGridQuantity.value).trim() === String(previous)
+    && autoSpotGridTradeToleranceBpsValue.value === balanced.toleranceBps) {
+    autoSpotGridQuantity.value = String(next);
+  }
+});
+
+/** Says so when the chosen amount and spacing would lose to miner fees. */
+const autoSpotGridFeeWarning = computed(() => {
+  const investmentSats = autoSpotGridInvestmentSatsPreview.value;
+  const marketUsd = limitOrderMarketPriceUsd.value;
+  const intervals = Number(autoSpotGridQuantity.value);
+  const low = Number(autoSpotGridLowUsd.value);
+  const high = Number(autoSpotGridHighUsd.value);
+  if (investmentSats === null || !marketUsd || !Number.isInteger(intervals) || intervals < 2 || !(high > low)) return '';
+  const stepBps = ((high - low) / intervals / marketUsd) * 10_000;
+  const gain = autoSpotGridRoundGainSats(investmentSats, intervals, stepBps, autoSpotGridTradeToleranceBpsValue.value);
+  if (gain >= AUTO_GRID_ROUND_FEE_SATS * 2n) return '';
+  const earns = gain > 0n ? `may earn only about ${gain.toLocaleString('en-US')} sats` : 'may earn nothing';
+  return `Each buy and sell ${earns}, against about ${AUTO_GRID_ROUND_FEE_SATS.toLocaleString('en-US')} sats of miner fees. Invest more, use fewer levels or widen the range.`;
+});
 
 function applyAutoSpotGridPreset(id: AutoSpotGridPresetId) {
   const preset = autoSpotGridPreset(id);
@@ -6339,7 +6485,7 @@ function applyAutoSpotGridPreset(id: AutoSpotGridPresetId) {
     const range = suggestAutoSpotGridPriceRange(currentPriceUsdScaled, preset.rangePercent);
     autoSpotGridLowUsd.value = formatFixedDecimal(range.lowPriceUsdScaled, GRID_PRICE_DECIMALS);
     autoSpotGridHighUsd.value = formatFixedDecimal(range.highPriceUsdScaled, GRID_PRICE_DECIMALS);
-    autoSpotGridQuantity.value = String(preset.intervals);
+    autoSpotGridQuantity.value = String(autoSpotGridPresetIntervals(preset));
     autoSpotGridTakeProfitPercent.value = preset.takeProfitPercent;
     autoSpotGridStopLossPercent.value = preset.stopLossPercent;
     autoSpotGridTradeToleranceBpsValue.value = preset.toleranceBps;
@@ -6353,7 +6499,7 @@ function applyAutoSpotGridPreset(id: AutoSpotGridPresetId) {
 /** Highlights a preset while the non-price settings still match it; editing any field un-highlights it. */
 const activeAutoSpotGridPresetId = computed<AutoSpotGridPresetId | null>(() => {
   const match = AUTO_GRID_PRESETS.find((preset) =>
-    String(autoSpotGridQuantity.value).trim() === String(preset.intervals)
+    String(autoSpotGridQuantity.value).trim() === String(autoSpotGridPresetIntervals(preset))
     && String(autoSpotGridTakeProfitPercent.value).trim() === preset.takeProfitPercent
     && String(autoSpotGridStopLossPercent.value).trim() === preset.stopLossPercent
     && autoSpotGridTradeToleranceBpsValue.value === preset.toleranceBps);
@@ -7289,6 +7435,7 @@ function resumeLimitOrder(order: LimitOrder) {
     order.status === 'interrupted'
     && !window.confirm('This order may have been submitted before Purze closed. Check wallet activity first. Resume only if you confirmed no trade was broadcast.')
   ) return;
+  holdTrading(order.id);
   if (updateLimitOrder(order.id, { status: 'active', message: 'Resumed by you after checking wallet activity' })) {
     void checkLimitOrders();
   }
@@ -7457,7 +7604,10 @@ function resumeAutoSpotGrid(grid: AutoSpotGrid, automatic = false) {
     && grid.status === 'interrupted'
     && !window.confirm('This grid may have broadcast a trade before Purze closed. Check wallet activity first. Resume only if you confirmed no trade was broadcast.')
   ) return;
-  if (!automatic) clearGridAutoRetry(grid.id);
+  if (!automatic) {
+    clearGridAutoRetry(grid.id);
+    holdTrading(grid.id);
+  }
   const resumedAt = Date.now();
   if (updateAutoSpotGrid(grid.id, {
     status: 'active',
@@ -7468,6 +7618,108 @@ function resumeAutoSpotGrid(grid: AutoSpotGrid, automatic = false) {
     message: automatic ? 'Retrying after the last attempt failed' : 'Grid resumed by you after checking wallet activity',
   })) {
     void checkLimitOrders();
+  }
+}
+
+// --- Orders and grids: ask before trading on a plan made before a break -------------------------------
+const tradingWatch = ref<TradingWatch>(loadTradingWatch());
+/** Held items that would trade right now, waiting for the person. */
+const tradingAsks = ref<Record<string, { kind: 'order' | 'grid'; text: string }>>({});
+
+function loadTradingWatch(): TradingWatch {
+  try {
+    const value = JSON.parse(localStorage.getItem('purze.tradingWatch.v1') ?? 'null');
+    if (value && Number.isFinite(value.seenAt) && Array.isArray(value.held)) {
+      return { seenAt: value.seenAt, held: value.held.filter((id: unknown) => typeof id === 'string') };
+    }
+  } catch {
+    // Unreadable: treated like a long break, which only asks.
+  }
+  return { seenAt: 0, held: [] };
+}
+
+function saveTradingWatch(watch: TradingWatch) {
+  tradingWatch.value = watch;
+  try {
+    localStorage.setItem('purze.tradingWatch.v1', JSON.stringify(watch));
+  } catch {
+    // Kept in memory; a reload then counts as a break.
+  }
+}
+
+/** Call before orders or grids trade. A pause or a hidden app is judged when trading carries on. */
+function noticeTradingBreak() {
+  if (tradingPaused.value || isChipnet.value || document.visibilityState !== 'visible') return;
+  const activeIds = [
+    ...limitOrders.value.filter((order) => order.status === 'active' && !isAutopilotManagedOrder(order)),
+    ...autoSpotGrids.value.filter((grid) => grid.status === 'active'),
+  ].map((item) => item.id);
+  saveTradingWatch(observeTrading(tradingWatch.value, activeIds, Date.now()));
+}
+
+function isTradingHeld(id: string): boolean {
+  return tradingWatch.value.held.includes(id);
+}
+
+function holdTrading(id: string) {
+  if (!isTradingHeld(id)) saveTradingWatch({ ...tradingWatch.value, held: [...tradingWatch.value.held, id] });
+}
+
+function releaseTrading(id: string) {
+  delete tradingAsks.value[id];
+  if (isTradingHeld(id)) saveTradingWatch({ ...tradingWatch.value, held: tradingWatch.value.held.filter((held) => held !== id) });
+}
+
+const tradingPrompts = computed(() => Object.entries(tradingAsks.value)
+  .filter(([id, ask]) => (ask.kind === 'order'
+    ? limitOrders.value.some((order) => order.id === id && order.status === 'active')
+    : autoSpotGrids.value.some((grid) => grid.id === id && grid.status === 'active')))
+  .map(([id, ask]) => ({ id, ...ask })));
+
+function continueTradingAfterBreak(id: string) {
+  releaseTrading(id);
+  void checkLimitOrders();
+}
+
+function cancelOrderAfterBreak(id: string) {
+  if (updateLimitOrder(id, { status: 'cancelled', message: 'Cancelled by you after a break' })) releaseTrading(id);
+}
+
+/** Start the grid again from today's price: levels passed during the break are not traded. */
+async function recalculateGridAfterBreak(id: string) {
+  const grid = autoSpotGrids.value.find((candidate) => candidate.id === id);
+  if (!grid || grid.status !== 'active') return;
+  try {
+    const [price, bchUsdRate] = await Promise.all([fetchTokenPriceText(grid.category), getBchUsdRateWithCache()]);
+    if (price === null) throw new Error('No current price');
+    const frozen = grid.levelPricesBch;
+    const market = frozen
+      ? marketPriceBchScaledFromSatsPerUnit(price, grid.decimals)
+      : marketPriceUsdScaledFromSatsPerUnit(price, grid.decimals, bchUsdRate);
+    const levels = frozen
+      ? frozen.map(BigInt)
+      : calculateGridLevels(parseFixedDecimal(grid.lowPriceUsd, GRID_PRICE_DECIMALS), parseFixedDecimal(grid.highPriceUsd, GRID_PRICE_DECIMALS), grid.gridQuantity);
+    const current = autoSpotGrids.value.find((candidate) => candidate.id === id);
+    if (!current || current.status !== 'active') return;
+    const reference = rebaseGridReference(market, current.lots
+      .filter((lot) => lot.status === 'holding' && levels[lot.sellLevelIndex] !== undefined)
+      .map((lot) => levels[lot.sellLevelIndex]));
+    const now = Date.now();
+    gridDropGuards.delete(id);
+    if (!updateAutoSpotGrid(id, {
+      lastPriceBchScaled: frozen ? reference.toString() : marketPriceBchScaledFromSatsPerUnit(price, grid.decimals).toString(),
+      lastPriceUsdScaled: frozen ? marketPriceUsdScaledFromSatsPerUnit(price, grid.decimals, bchUsdRate).toString() : reference.toString(),
+      // A take profit or stop loss is judged again at today's price.
+      exitReason: current.exitReason === 'manual' ? current.exitReason : undefined,
+      trades: current.trades.map((trade) => trade.status === 'pending'
+        ? { ...trade, status: 'cancelled' as const, updatedAt: now, message: 'Dropped by you when recalculating' }
+        : trade),
+      message: 'Recalculated from the current price',
+    })) return;
+    releaseTrading(id);
+    void checkLimitOrders();
+  } catch (error) {
+    status.value = `Could not recalculate: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
@@ -7530,7 +7782,8 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
   const seedExit = grid.initialBuyPending && autoSpotGridHoldingAmountRaw(grid) > 0n
     ? grid.exitReason ?? autoSpotGridExitReason(pnlSats, BigInt(grid.investmentSats), pnlHundredths(grid.takeProfitPercent), pnlHundredths(grid.stopLossPercent))
     : null;
-  if (seedExit) {
+  noticeTradingBreak();
+  if (seedExit && !isTradingHeld(grid.id)) {
     if (!updateAutoSpotGrid(grid.id, { exitReason: seedExit, initialBuyPending: false })) return false;
     grid = { ...grid, exitReason: seedExit, initialBuyPending: false };
   }
@@ -7554,7 +7807,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
     ) ?? (belowFloor ? 'stop-loss' : null);
     if (exitReason) {
       const gridIdForExit = grid.id;
-      if (!grid.exitReason && !updateAutoSpotGrid(gridIdForExit, { exitReason, lastPnlSats: pnlSats.toString() })) return false;
+      if (!grid.exitReason && !isTradingHeld(gridIdForExit) && !updateAutoSpotGrid(gridIdForExit, { exitReason, lastPnlSats: pnlSats.toString() })) return false;
       grid = autoSpotGrids.value.find((candidate) => candidate.id === gridIdForExit) ?? grid;
       const holdingLots = grid.lots.filter((lot) => lot.status === 'holding');
       const holdingAmount = holdingLots.reduce((sum, lot) => sum + BigInt(lot.amountRaw), 0n);
@@ -7685,10 +7938,12 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
         }
       }
       if (!action && !holdNote && marketTriggerPrice < buyReference) {
+        const soldLine = justSoldGridLine(grid.trades);
         const crossedBuyLevel = levelPricesBch
           .map((price, index) => ({ price, index }))
           .filter(({ price, index }) =>
             index < grid.gridQuantity
+            && index !== soldLine
             && buyReference > price
             && marketTriggerPrice <= price
             && !grid!.lots.some((lot) => lot.status === 'holding' && lot.buyLevelIndex === index),
@@ -7722,6 +7977,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
         }
       }
       if (!action) {
+        if (!holdNote) releaseTrading(grid.id);
         const now = Date.now();
         if (pendingTrade && !autoSpotGridPendingTradeExpired(pendingTrade, now)) {
           updateAutoSpotGrid(grid.id, {
@@ -7745,6 +8001,24 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
     }
   }
 
+  noticeTradingBreak();
+  // "Stop and sell" is the person's own instruction, so it is never held.
+  if (isTradingHeld(grid.id) && !(action.kind === 'exit' && action.reason === 'manual')) {
+    const last = BigInt(grid.lastPriceBchScaled ?? '0');
+    const change = last > 0n ? Number(((marketPriceBchScaled - last) * 10_000n) / last) / 100 : 0;
+    const moved = `Price is ${change >= 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(2)}% since it last checked.`;
+    const next = action.kind === 'exit'
+      ? `It would sell all its tokens at market (${action.reason}). To keep them, use Stop on the grid.`
+      : action.kind === 'seed'
+        ? 'Its initial buy is still waiting, capped at its original limit.'
+        : `It would ${action.kind} at a grid level.`;
+    tradingAsks.value[grid.id] = { kind: 'grid', text: `${grid.displayName} grid: ${moved} ${next}` };
+    // The last price is left as it was, so Continue still sees the same crossing.
+    updateAutoSpotGrid(grid.id, { message: 'Waiting for your answer before trading' });
+    return false;
+  }
+  releaseTrading(grid.id);
+
   if (Date.now() - (gridLastBroadcastAt.get(grid.walletName) ?? 0) < GRID_TRADE_SPACING_MS) {
     // The last price is left as it was, so the same crossing is picked up by the next check.
     if (action.kind === 'exit') scheduleGridExitRecheck(grid.id);
@@ -7761,7 +8035,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
   const pendingAction = action.kind === 'seed'
     ? 'initial token purchase'
     : action.kind === 'buy'
-      ? `buy at grid level ${action.lot?.buyLevelIndex}`
+      ? `buy at grid level ${(action.lot?.buyLevelIndex ?? 0) + 1}`
       : action.kind === 'sell'
         ? `sell at grid level ${action.lot?.sellLevelIndex}`
         : `${action.reason ?? 'profit/loss'} liquidation`;
@@ -7900,7 +8174,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
       const held = lots.find((lot) => lot.status === 'holding' && lot.buyLevelIndex === bought.buyLevelIndex);
       lots = held ? lots.map((lot) => lot === held ? addToGridLot(lot, bought) : lot) : [...lots, bought];
       cashBalanceSats -= supplySats;
-      message = `Grid buy filled at level ${action.lot.buyLevelIndex}`;
+      message = `Grid buy filled at level ${action.lot.buyLevelIndex + 1}`;
     } else {
       const proceedsSats = demandRaw;
       cashBalanceSats += proceedsSats;
@@ -8242,7 +8516,7 @@ function setTradingPaused(paused: boolean) {
 
 function toggleTradingPaused() {
   if (tradingPaused.value) {
-    if (!window.confirm('Resume trading? Running limit orders and grids will start checking prices and trading again right away.')) return;
+    if (!window.confirm('Resume trading? Limit orders and grids will check prices again. After more than 3 minutes, Purze asks before an outdated trade goes ahead.')) return;
     setTradingPaused(false);
     return;
   }
@@ -8274,9 +8548,12 @@ async function checkLimitOrders() {
     || document.visibilityState !== 'visible'
     || isChipnet.value
   ) return;
+  noticeTradingBreak();
+  const held = autopilotIsHeld();
   const allOrders = limitOrdersStorageAvailable
     ? limitOrders.value.filter((order) =>
       order.status === 'active'
+      && !(held && order.autopilotRunId === autopilotRun.value?.id && autopilotHoldBlocksOrder(order.side, autopilotRun.value?.round?.phase))
       && (!order.autopilotRunId || !autopilotRun.value?.paused || order.autopilotRunId !== autopilotRun.value.id),
     )
     : [];
@@ -8354,12 +8631,24 @@ async function checkWalletOrdersAndGrids(
       updateLimitOrder(order.id, { message: `Invalid price-feed response; retrying: ${error instanceof Error ? error.message : String(error)}` });
       continue;
     }
+    noticeTradingBreak(); // the app may have slept during the price request
     if (!triggered) {
+      releaseTrading(order.id); // nothing outdated would trade: carry on as normal
       updateLimitOrder(order.id, { lastPrice: marketPrice, message: undefined });
+      continue;
+    }
+    if (!order.autopilotRunId && isTradingHeld(order.id)) {
+      tradingAsks.value[order.id] = {
+        kind: 'order',
+        text: `${order.symbol ?? order.displayName}: your limit ${order.side} was reached after a break. Continue to ${order.side} at your limit or better, or cancel it.`,
+      };
+      updateLimitOrder(order.id, { lastPrice: marketPrice, message: 'Waiting for your answer before trading' });
       continue;
     }
 
     if (limitOrders.value.find((current) => current.id === order.id)?.status !== 'active') continue;
+    if (order.autopilotRunId && order.autopilotRunId === autopilotRun.value?.id && autopilotIsHeld()
+      && autopilotHoldBlocksOrder(order.side, autopilotRun.value?.round?.phase)) continue;
     if (!updateLimitOrder(order.id, { status: 'executing', lastPrice: marketPrice, message: 'Target reached; fetching a fresh executable quote' })) return false;
     let executionModule: typeof import('./lib/defi/cauldronLimitOrders') | null = null;
     try {
@@ -15592,6 +15881,23 @@ onBeforeUnmount(() => {
       <span class="approval-banner-cta">Review</span>
     </button>
 
+    <div v-for="ask in tradingPrompts" :key="ask.id" class="card pad" role="alert">
+      <strong>Check before trading</strong>
+      <p class="hint">Purze was paused or away, so this plan may be outdated. This one will not trade until you answer, and its stop loss waits too.</p>
+      <p class="hint hint-warn">{{ ask.text }}</p>
+      <button type="button" class="btn" @click="continueTradingAfterBreak(ask.id)">Continue</button>
+      <button v-if="ask.kind === 'grid'" type="button" class="btn btn-ghost" @click="recalculateGridAfterBreak(ask.id)">Recalculate from today’s price</button>
+      <button v-else type="button" class="btn btn-ghost" @click="cancelOrderAfterBreak(ask.id)">Cancel order</button>
+    </div>
+
+    <div v-if="autopilotHoldPrompt" class="card pad" role="alert">
+      <strong>Check before Autopilot continues</strong>
+      <p class="hint">Stop loss and the loss cap wait for your answer.</p>
+      <p class="hint hint-warn">{{ autopilotHoldPrompt.text }}</p>
+      <button type="button" class="btn" :disabled="!autopilotHoldPrompt.ready" @click="continueAutopilotAfterBreak">Continue</button>
+      <button v-if="autopilotHoldPrompt.buying" type="button" class="btn btn-ghost" @click="rescanAutopilotAfterBreak">Cancel buy and rescan</button>
+    </div>
+
     <!-- ===================================================================
          BOTTOM NAV
          =================================================================== -->
@@ -16452,7 +16758,7 @@ onBeforeUnmount(() => {
           </section>
 
           <template v-else>
-          <p class="hint"><strong>Losses are possible.</strong> After one authorization, Autopilot buys, sells and re-picks tokens by itself until your target gain is reached. It only works while Purze is open and this wallet is unlocked.</p>
+          <p class="hint"><strong>Losses are possible.</strong> After one authorization, Autopilot buys, sells and re-picks tokens by itself until your target gain is reached. It only works while Purze is open and this wallet is unlocked. After a break of more than 3 minutes it asks before buying or selling at market; stop loss waits for your answer.</p>
           <button type="button" class="link-btn ap-history-link" @click="showAutopilotHistory = true"><FontAwesomeIcon :icon="['fas', 'clock-rotate-left']" /> History and AI review<template v-if="autopilotFinishedCount"> ({{ autopilotFinishedCount }})</template></button>
 
           <section v-if="autopilotTuning.length" class="ap-assist" aria-label="Suggestions from your past runs">
@@ -16896,12 +17202,14 @@ onBeforeUnmount(() => {
             <summary>Help: orders, grids, Autopilot and Pump ladder</summary>
             <h4>Before you start</h4>
             <p>Automatic trading runs only while Purze is open in the foreground and the wallet is unlocked. Keep some BCH free for miner fees.</p>
+            <h4>After a pause or break</h4>
+            <p>If Purze was paused, closed or in the background for more than 3 minutes, it asks before an outdated trade goes ahead. <b>Continue</b> trades on the current price. For a grid, <b>Recalculate from today’s price</b> skips the buy levels passed while away, and can still sell what it holds. While it waits for your answer, stop loss does not act.</p>
             <h4>Price impact</h4>
             <p>Your own trade moves the pool price. No trade goes through if its average price, pool fee included, is more than 5% worse than the pool price. Your limit still applies and is often stricter. Large trades may fill in parts.</p>
             <h4>Limit order</h4>
             <p>Buys at your price or lower, or sells at your price or higher. Anything unfilled keeps waiting until it can trade, is cancelled or expires.</p>
             <h4>Auto Spot Grid</h4>
-            <p>Buys with up to half the investment at start (at most 2% above the price), then buys dips and sells rises. If the rest of the first buy stays priced out for 60 seconds, the grid starts with what it has. Take profit or stop loss sells everything and ends the grid. These exit sells follow the price down, so in a thin pool the total drop can exceed 5%.</p>
+            <p>Buys with up to half the investment at start (at most 2% above the price), then buys dips and sells rises. It does not buy back on the line it just sold on; it waits for a lower one. If the rest of the first buy stays priced out for 60 seconds, the grid starts with what it has. Take profit or stop loss sells everything and ends the grid. These exit sells follow the price down, so in a thin pool the total drop can exceed 5%.</p>
             <h4>Autopilot</h4>
             <p>Sizes each buy to the pool and skips tokens that can take less than 20% of the round’s budget. Its limits reduce risk but cannot remove it.</p>
             <h4>Pump ladder</h4>
@@ -16974,6 +17282,7 @@ onBeforeUnmount(() => {
                   <template v-else>Custom settings (see Advanced).</template>
                   Examples, not advice.
                 </p>
+                <p v-if="autoSpotGridFeeWarning" class="hint hint-warn">{{ autoSpotGridFeeWarning }}</p>
               </div>
 
               <!-- 2. Amount -->
@@ -18240,7 +18549,7 @@ onBeforeUnmount(() => {
           <div class="info-row"><span class="info-label">Auto Spot Grid</span><span class="info-value">Set a price range, number of intervals, take profit and stop loss. The grid buys on dips and sells on rises, and when you stop it you choose to keep the tokens or sell them to BCH.</span></div>
           <div class="info-row"><span class="info-label">Orders &amp; grids overview</span><span class="info-value">One screen for every running and finished limit order and grid, with filters, USD or BCH prices, adjustable decimals and quick stop or cancel.</span></div>
           <div class="info-row"><span class="info-label">Grid profit &amp; loss</span><span class="info-value">Each grid shows its profit or loss and percent return, split into realized (sold) and unrealized (still held), plus a combined total in the overview.</span></div>
-          <p class="hint">Limit orders and grids are set up in Advanced mode. You can pause all trading at any time from the orders list. Orders and grids only run while Purze is open with the wallet unlocked. Profit and loss figures are estimates from the last price check.</p>
+          <p class="hint">Limit orders and grids are set up in Advanced mode. You can pause all trading at any time from the orders list. Orders and grids only run while Purze is open with the wallet unlocked. After a break of more than 3 minutes, Purze asks before an outdated trade goes ahead. Profit and loss figures are estimates from the last price check.</p>
           <p class="hint"><strong>What's new in v{{ APP_VERSION }}</strong></p>
           <div class="info-row"><span class="info-label">Guanaco swaps (beta)</span><span class="info-value">Swap compares Cauldron and Guanaco for your exact amount. When Guanaco pays more you can choose it, review the swap, and confirm in two taps. Every Guanaco pool is checked against its own on-chain address before it is used, and tokens that only trade on Guanaco can be found and swapped too. Experimental and off by default: turn it on in Settings (Advanced mode), DeFi. Guanaco is a separate protocol, so start with a small amount.</span></div>
           <div class="info-row"><span class="info-label">Wallet list</span><span class="info-value">Search, filter chips (In Cauldron, Trading, NFTs), pin favorites, sort by balance including Cauldron funds, a hide-balances button, saved balances that show instantly, a warning when a total is incomplete, and empty wallets tucked away.</span></div>

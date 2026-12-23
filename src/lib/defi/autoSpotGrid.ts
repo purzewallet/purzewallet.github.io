@@ -91,12 +91,12 @@ export interface AutoSpotGrid {
 export const GRID_PRICE_DECIMALS = 18;
 export const LEGACY_GRID_PRICE_DECIMALS = 12;
 export const GRID_PRICE_SCALE = 10n ** BigInt(GRID_PRICE_DECIMALS);
-export const AUTO_GRID_DEFAULT_INTERVALS = 10;
+export const AUTO_GRID_DEFAULT_INTERVALS = 6;
 export const AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT = '10';
 export const AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT = '5';
 export const AUTO_GRID_ARMED_RETRY_WINDOW_MS = 30_000;
 export const AUTO_GRID_LEGACY_TRADE_TOLERANCE_BPS = 50;
-export const AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS = 100;
+export const AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS = 50;
 export const AUTO_GRID_TRADE_TOLERANCE_OPTIONS = [50, 100, 200] as const;
 
 export type AutoSpotGridPresetId = 'mild' | 'balanced' | 'risk';
@@ -116,7 +116,7 @@ export interface AutoSpotGridPreset {
 /** Starting points, not advice. "balanced" matches the long-standing defaults. */
 export const AUTO_GRID_PRESETS: readonly AutoSpotGridPreset[] = [
   { id: 'mild', label: 'Mild', blurb: 'Tight range, fewer trades, small targets, early exit.', rangePercent: 8, intervals: 6, takeProfitPercent: '5', stopLossPercent: '3', toleranceBps: 50 },
-  { id: 'balanced', label: 'Balanced', blurb: 'The default mix of range, trades and exits.', rangePercent: 15, intervals: AUTO_GRID_DEFAULT_INTERVALS, takeProfitPercent: AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, stopLossPercent: AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, toleranceBps: AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS },
+  { id: 'balanced', label: 'Balanced', blurb: 'Levels follow your amount, so trades are spaced to cover fees.', rangePercent: 15, intervals: AUTO_GRID_DEFAULT_INTERVALS, takeProfitPercent: AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, stopLossPercent: AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, toleranceBps: AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS },
   { id: 'risk', label: 'Risk taker', blurb: 'Wide range, more levels, bigger targets, more room to lose.', rangePercent: 30, intervals: 16, takeProfitPercent: '25', stopLossPercent: '12', toleranceBps: 200 },
 ] as const;
 
@@ -573,4 +573,47 @@ export function planAutoSpotGrid(
     stopLossSats: (investmentSats * stopLossHundredths) / 10_000n,
     rangeState: autoSpotGridRangeState(marketPriceUsdScaled, lowPriceUsdScaled, highPriceUsdScaled),
   };
+}
+
+/**
+ * The grid line the latest grid trade sold on, if that trade was a sell. Buying there again would pay back the price
+ * just received, plus fees, so the next buy waits for a lower line. Another trade frees the line.
+ */
+export function justSoldGridLine(
+  trades: readonly Pick<AutoSpotGridTrade, 'side' | 'kind' | 'status' | 'levelIndex' | 'updatedAt' | 'transactionIds'>[],
+): number | undefined {
+  const latest = trades
+    .filter((trade) => trade.kind === 'grid' && trade.status !== 'pending' && trade.transactionIds.length > 0)
+    .reduce<(typeof trades)[number] | undefined>(
+      (last, trade) => (!last || (trade.updatedAt ?? 0) > (last.updatedAt ?? 0) ? trade : last),
+      undefined,
+    );
+  return latest?.side === 'sell' ? latest.levelIndex : undefined;
+}
+
+/** Estimated miner fees for one buy plus one sell, the same figure Autopilot plans with. */
+export const AUTO_GRID_ROUND_FEE_SATS = 4_000n;
+
+/**
+ * What one level's buy and sell earns when both fill at the edge of the fill tolerance. Pool fee and price impact are
+ * already inside the limit prices; miner fees are not.
+ */
+export function autoSpotGridRoundGainSats(investmentSats: bigint, intervals: number, stepBps: number, toleranceBps: number): bigint {
+  const perLevel = (investmentSats - investmentSats / 2n) / BigInt(intervals);
+  const step = BigInt(Math.floor(stepBps));
+  const tolerance = BigInt(toleranceBps);
+  return (perLevel * ((10_000n + step) * (10_000n - tolerance) - 10_000n * (10_000n + tolerance))) / (10_000n * (10_000n + tolerance));
+}
+
+/**
+ * Levels for the Balanced preset: as many as the amount can carry while each round still earns at least twice its
+ * miner fees. Never fewer than 3; the form warns when even 3 is too many for the amount.
+ */
+export function balancedAutoSpotGridIntervals(investmentSats: bigint | null, rangePercent: number, toleranceBps: number): number {
+  if (investmentSats === null) return AUTO_GRID_DEFAULT_INTERVALS;
+  for (let intervals = AUTO_GRID_DEFAULT_INTERVALS; intervals > 3; intervals -= 1) {
+    const stepBps = (rangePercent * 200) / intervals;
+    if (autoSpotGridRoundGainSats(investmentSats, intervals, stepBps, toleranceBps) >= AUTO_GRID_ROUND_FEE_SATS * 2n) return intervals;
+  }
+  return 3;
 }

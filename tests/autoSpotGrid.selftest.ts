@@ -1,3 +1,5 @@
+import { AUTO_GRID_ROUND_FEE_SATS, autoSpotGridRoundGainSats, balancedAutoSpotGridIntervals } from '../src/lib/defi/autoSpotGrid';
+import { justSoldGridLine } from '../src/lib/defi/autoSpotGrid';
 import assert from 'node:assert/strict';
 import {
   autoSpotGridPendingTriggers,
@@ -271,4 +273,23 @@ console.log('Auto spot-grid self-test passed');
   const odd = suggestAutoSpotGridPriceRange(1_213_850_000_000_000_001n);
   assert.ok(odd.lowPriceUsdScaled <= (1_213_850_000_000_000_001n * 85n) / 100n && odd.highPriceUsdScaled >= (1_213_850_000_000_000_001n * 115n) / 100n);
   console.log('grid presets ok');
+}
+
+// Just-sold grid line
+{
+  const trade = (side: 'buy' | 'sell', levelIndex: number, updatedAt: number, transactionIds = ['t']) =>
+    ({ side, levelIndex, updatedAt, transactionIds, kind: 'grid' as const, status: 'completed' as const });
+  assert.equal(justSoldGridLine([]), undefined);
+  assert.equal(justSoldGridLine([trade('sell', 5, 2), trade('buy', 4, 1)]), 5);
+  assert.equal(justSoldGridLine([trade('sell', 5, 1), trade('buy', 4, 2)]), undefined);
+  assert.equal(justSoldGridLine([trade('sell', 5, 1), trade('buy', 4, 2, [])]), 5); // nothing was broadcast
+}
+
+// Balanced levels scale with the amount so rounds are not eaten by miner fees
+{
+  if (balancedAutoSpotGridIntervals(null, 15, 50) !== 6) throw new Error('default levels');
+  if (balancedAutoSpotGridIntervals(550_000n, 15, 50) !== 3) throw new Error('small amount should use 3 levels');
+  if (balancedAutoSpotGridIntervals(3_000_000n, 15, 50) !== 6) throw new Error('large amount should use 6 levels');
+  if (autoSpotGridRoundGainSats(550_000n, 10, 300, 100) >= AUTO_GRID_ROUND_FEE_SATS) throw new Error('old settings lose to fees');
+  if (autoSpotGridRoundGainSats(550_000n, 3, 1000, 50) < AUTO_GRID_ROUND_FEE_SATS * 2n) throw new Error('new settings cover fees');
 }

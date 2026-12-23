@@ -4,6 +4,7 @@ dist
 tests/*
 !tests/autoSpotGrid.selftest.ts
 !tests/limitOrders.selftest.ts
+!tests/autopilotResume.selftest.ts
 package-lock.json
 __MACOSX
 .DS_Store

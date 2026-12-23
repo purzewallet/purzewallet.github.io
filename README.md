@@ -40,7 +40,7 @@ DeFi tools are intended for Mainnet. The Cauldron tab and the order, grid, and A
 - Autopilot (experimental): automated BCH → token → BCH rounds with user-set limits, plus run reports and history
 - Guanaco swaps (beta): compare with Cauldron and swap through Guanaco pools; off by default, Advanced mode only
 
-> Limit orders, grids, and Autopilot run in your browser. They trade only while Purze is open with the wallet unlocked. Funds are reserved by the app, not escrowed on-chain.
+> Limit orders, grids, and Autopilot run in your browser. They trade only while Purze is open with the wallet unlocked. Funds are reserved by the app, not escrowed on-chain. After a break of more than 3 minutes, Purze asks before an outdated Autopilot, grid, or limit-order trade goes ahead.
 
 ### dApp connections
 
@@ -123,6 +123,7 @@ npm run preview
 | `npm run typecheck` | Type-check with `vue-tsc` |
 | `npm run test:limit-orders` | Run limit-order self-tests |
 | `npm run test:auto-grid` | Run auto-grid self-tests |
+| `npm run test:autopilot-resume` | Run resume-hold self-tests |
 
 `package.json` also defines other `test:*` scripts. Their test files are not included in this repository, so those commands will fail.
 

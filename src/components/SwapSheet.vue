@@ -23,6 +23,8 @@ export type SwapToken = {
   iconUri?: string;
 };
 
+import { toknCapTokenUrl } from '../lib/tokncap';
+
 const props = defineProps<{
   wallet: Wallet | HDWallet;
   walletAddress: string;
@@ -1267,6 +1269,8 @@ onBeforeUnmount(() => {
             </div>
             <span class="swap-muted swap-usd">{{ receiveUsd }}</span>
           </div>
+
+          <a v-if="token" class="cex-link" :href="toknCapTokenUrl(token.category)" target="_blank" rel="noopener noreferrer">View chart on ToknCap</a>
 
           <div v-if="quote" class="swap-details" aria-live="polite">
             <div class="swap-summary-row">

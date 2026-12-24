@@ -19,6 +19,7 @@
     "test:swap": "tsx tests/swap.selftest.ts",
     "test:report": "tsx tests/runReport.selftest.ts",
     "test:grid-safety": "tsx tests/gridSafety.selftest.ts",
+    "test:tokncap": "tsx tests/tokncap.selftest.ts",
     "test:format": "tsx tests/compactNumber.selftest.ts",
     "test:nft": "tsx tests/nft.selftest.ts && tsx tests/nftSweep.selftest.ts",
     "test:cauldron-token-list": "tsx tests/cauldronTokenList.selftest.ts",

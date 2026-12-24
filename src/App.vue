@@ -353,6 +353,7 @@ const USD_FIAT_RATE_API_KEY = 'bec0eef0773f6adde5c947ba';
 const USD_FIAT_RATE_API_URL = `https://v6.exchangerate-api.com/v6/${USD_FIAT_RATE_API_KEY}/latest/USD`;
 const USD_FIAT_RATE_FALLBACK_URL = `https://api.exchangerate.host/latest?base=USD&symbols=${SUPPORTED_FIAT_CURRENCIES.join(',')}`;
 const TOKEN_EXPLORER_BASE_URL = 'https://tokenexplorer.cash/?tokenId=';
+import { parseSwapLink, toknCapEmbedUrl, toknCapTokenUrl } from './lib/tokncap';
 const LIMIT_ORDERS_STORAGE_KEY = 'purze.limitOrders.v1';
 const AUTO_SPOT_GRIDS_STORAGE_KEY = 'purze.autoSpotGrids.v1';
 const LIMIT_ORDER_CHECK_INTERVAL_MS = 15_000;
@@ -10133,7 +10134,8 @@ async function openTokenDetail(asset: AssetItem) {
   if (asset.kind !== 'token' || !asset.category) return;
 
   tokenDetailAsset.value = asset;
-  tokenDetailUrl.value = `${TOKEN_EXPLORER_BASE_URL}${asset.category}`;
+  // ToknCap is mainnet only; chipnet keeps the old explorer.
+  tokenDetailUrl.value = isChipnet.value ? `${TOKEN_EXPLORER_BASE_URL}${asset.category}` : toknCapTokenUrl(asset.category);
   tokenDetailIframeSrc.value = '';
   tokenDetailError.value = '';
   tokenDetailLoading.value = true;
@@ -10143,10 +10145,10 @@ async function openTokenDetail(asset: AssetItem) {
     // Best-effort fetch to confirm the detail page is reachable before loading it.
     await fetch(tokenDetailUrl.value, { mode: 'no-cors' });
   } catch {
-    // tokenexplorer.cash may not expose CORS headers for a plain fetch; that's
+    // The site may not expose CORS headers for a plain fetch; that's
     // fine, the iframe below loads the page directly as a normal navigation.
   } finally {
-    tokenDetailIframeSrc.value = tokenDetailUrl.value;
+    tokenDetailIframeSrc.value = isChipnet.value ? tokenDetailUrl.value : toknCapEmbedUrl(asset.category, theme.value);
     tokenDetailLoading.value = false;
   }
 }
@@ -14579,6 +14581,13 @@ watch([autopilotRun, autopilotMarketScaled, autopilotScanView, autoSpotGrids, li
 let disposeSheetBehavior: (() => void) | null = null;
 
 onMounted(async () => {
+  // Read ?swap= once, then drop it so a reload does not reopen the swap.
+  const linkedSwap = parseSwapLink(window.location.search);
+  if (linkedSwap) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('swap');
+    window.history.replaceState(null, '', url);
+  }
   disposeSheetBehavior = installSheetBehavior();
   loadPersistedClientCaches();
   loadLimitOrders();
@@ -14624,6 +14633,10 @@ onMounted(async () => {
   }
   startLimitOrderWatcher();
   startAutopilotTimer();
+  if (linkedSwap) {
+    if (swapWallet.value) openSwap(linkedSwap);
+    else status.value = 'Open a Mainnet wallet, then tap the swap link again';
+  }
 
   // Simple mode uses WizardConnect only, so the WalletConnect chunk and relay connection are never loaded.
   if (isAdvancedMode.value) startWalletConnect();
@@ -17142,7 +17155,7 @@ onBeforeUnmount(() => {
         <div class="sheet-head">
           <div>
             <h2 class="sheet-title">{{ tokenDetailAsset?.displayName || 'Token explorer' }}</h2>
-            <p class="sheet-sub">From tokenexplorer.cash</p>
+            <p class="sheet-sub">{{ isChipnet ? 'From tokenexplorer.cash' : 'From ToknCap' }}</p>
           </div>
           <button type="button" class="sheet-close" aria-label="Close token explorer" @click="closeTokenDetail">
             <FontAwesomeIcon :icon="['fas', 'xmark']" />
@@ -17155,13 +17168,18 @@ onBeforeUnmount(() => {
             v-if="tokenDetailIframeSrc"
             :src="tokenDetailIframeSrc"
             class="explorer-frame"
+            allow="clipboard-write"
             title="Token explorer detail"
             referrerpolicy="no-referrer"
-            sandbox="allow-scripts allow-same-origin allow-popups"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           ></iframe>
           <p v-if="tokenDetailUrl" class="hint">
             If the detail doesn't load,
             <a :href="tokenDetailUrl" target="_blank" rel="noopener noreferrer">open it in a new tab</a>.
+          </p>
+          <p v-if="tokenDetailAsset?.category && !isChipnet" class="hint">
+            No Cauldron market, or want supply details?
+            <a class="cex-link" :href="`${TOKEN_EXPLORER_BASE_URL}${tokenDetailAsset.category}`" target="_blank" rel="noopener noreferrer">Open Token Explorer</a>
           </p>
         </div>
       </div>

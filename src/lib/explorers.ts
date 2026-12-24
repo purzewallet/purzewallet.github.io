@@ -1,7 +1,7 @@
 // Block explorers the user can pick in Settings > App > Block explorer (mainnet only;
 // chipnet always uses its own explorer). Add an entry here to offer another one.
 
-export type ExplorerId = 'salemkode' | 'blockchair' | 'custom';
+export type ExplorerId = 'toknsight' | 'salemkode' | 'blockchair' | 'custom';
 
 export type ExplorerOption = {
   id: ExplorerId;

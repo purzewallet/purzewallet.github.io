@@ -10,6 +10,8 @@ const props = defineProps<{
   indexerUrl: string;
   label: string;
   variant?: 'row' | 'hero';
+  /** Plot only the last 24 hours and print that change beside the chart. */
+  dayChange?: boolean;
 }>();
 
 const CACHE_TTL_MS = 5 * 60_000;
@@ -52,7 +54,8 @@ async function loadHistory() {
   const id = ++requestId;
   try {
     const history = await getHistory(props.indexerUrl, props.category);
-    if (id === requestId) points.value = history;
+    const since = Date.now() - 24 * 60 * 60_000;
+    if (id === requestId) points.value = props.dayChange ? history.filter((point) => point.t >= since) : history;
   } catch {
     if (id === requestId) points.value = [];
   }
@@ -78,6 +81,14 @@ function onChartPointer(event: PointerEvent) {
 function onChartPointerLeave() {
   hoverIndex.value = null;
 }
+
+const changeText = computed(() => {
+  const first = points.value[0]?.v;
+  const last = points.value.at(-1)?.v;
+  if (points.value.length < 2 || !first || !last) return '24h —';
+  const percent = (last / first - 1) * 100;
+  return `24h ${percent > 0 ? '+' : ''}${percent.toFixed(2)}%`;
+});
 
 const isRising = computed(() => points.value.at(-1)?.v >= (points.value[0]?.v ?? Infinity));
 const path = computed(() => {
@@ -115,8 +126,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <div v-if="dayChange" class="spark-day">
+    <svg v-if="path" class="order-row-sparkline" viewBox="0 0 100 18" preserveAspectRatio="none" role="img" :aria-label="`Last 24 hours price trend for ${label}`">
+      <path class="order-row-sparkline-area" :class="isRising ? 'is-rising' : 'is-falling'" :d="areaPath" />
+      <path class="order-row-sparkline-line" :class="isRising ? 'is-rising' : 'is-falling'" :d="path" />
+    </svg>
+    <span v-else class="order-row-sparkline-empty" aria-hidden="true"></span>
+    <span class="spark-day-label">{{ changeText }}</span>
+  </div>
   <svg
-    v-if="path"
+    v-else-if="path"
     class="order-row-sparkline"
     :class="{ 'is-hero': variant === 'hero' }"
     viewBox="0 0 100 18"
@@ -141,6 +160,10 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 12px;
 }
+
+.spark-day { display: flex; align-items: center; gap: 8px; }
+.spark-day > svg, .spark-day > .order-row-sparkline-empty { flex: 1 1 0; min-width: 0; height: 28px; }
+.spark-day-label { flex: 0 0 auto; font-size: 11px; color: #9ca3af; font-variant-numeric: tabular-nums; }
 
 .order-row-sparkline-line {
   fill: none;

@@ -5879,12 +5879,12 @@ function ordersOverviewStatusText(item: OrdersOverviewItem): string {
   return item.kind === 'order' ? item.order.status : autoSpotGridStatusLabel(item.grid);
 }
 
-function ordersOverviewStatusSub(item: OrdersOverviewItem): string {
-  if (item.kind === 'order') return new Date(item.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+function ordersOverviewStatusSub(item: OrdersOverviewItem): string[] {
+  if (item.kind === 'order') return [new Date(item.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })];
   const pnl = autoSpotGridPnlSummary(item.grid);
-  if (pnl === null) return '—';
+  if (pnl === null) return ['—'];
   const percent = gridPnlPercentText(ordersOverviewGridPercent(item.grid));
-  return percent ? `${gridPnlSatsText(pnl.totalSats)} (${percent})` : gridPnlSatsText(pnl.totalSats);
+  return percent ? [gridPnlSatsText(pnl.totalSats), `(${percent})`] : [gridPnlSatsText(pnl.totalSats)];
 }
 
 function ordersOverviewStatusTone(item: OrdersOverviewItem): string {
@@ -15313,15 +15313,20 @@ onBeforeUnmount(() => {
         <button type="button" role="tab" class="cex-tab" :class="{ active: ordersOverviewKind === 'grids' }" :aria-selected="ordersOverviewKind === 'grids'" @click="ordersOverviewKind = 'grids'">Grids</button>
       </div>
 
-      <div v-if="ordersOverviewWalletChips.length" class="orders-wallet-filter" role="tablist" aria-label="Filter by wallet">
-        <button type="button" role="tab" class="orders-wallet-chip" :class="{ active: ordersOverviewWalletSelected === 'all' }" :aria-selected="ordersOverviewWalletSelected === 'all'" @click="ordersOverviewWalletFilter = 'all'">All wallets</button>
-        <button v-for="chip in ordersOverviewWalletChips" :key="chip.name" type="button" role="tab" class="orders-wallet-chip" :class="{ active: ordersOverviewWalletSelected === chip.name }" :aria-selected="ordersOverviewWalletSelected === chip.name" @click="ordersOverviewWalletFilter = chip.name">
-          {{ chip.name }}<span class="orders-wallet-chip-count">{{ chip.count }}</span><span v-if="chip.name === activeWalletName" class="orders-wallet-chip-now">open</span>
-        </button>
-      </div>
+      <div class="orders-controls">
+        <div v-if="ordersOverviewWalletChips.length" class="orders-wallet-filter" role="tablist" aria-label="Filter by wallet">
+          <button type="button" role="tab" class="orders-wallet-chip" :class="{ active: ordersOverviewWalletSelected === 'all' }" :aria-selected="ordersOverviewWalletSelected === 'all'" @click="ordersOverviewWalletFilter = 'all'">All wallets</button>
+          <button v-for="chip in ordersOverviewWalletChips" :key="chip.name" type="button" role="tab" class="orders-wallet-chip" :class="{ active: ordersOverviewWalletSelected === chip.name }" :aria-selected="ordersOverviewWalletSelected === chip.name" @click="ordersOverviewWalletFilter = chip.name">
+            {{ chip.name }}<span class="orders-wallet-chip-count">{{ chip.count }}</span><span v-if="chip.name === activeWalletName" class="orders-wallet-chip-now">open</span>
+          </button>
+        </div>
 
-      <PriceDisplayBar :unit="orderPriceUnit" :decimals="orderPriceDecimals" @update:unit="setOrderPriceUnit" @update:decimals="setOrderPriceDecimals" />
-      <button type="button" class="history-clear-btn run-report-btn" @click="showRunReports = true">Run reports</button>
+        <PriceDisplayBar :unit="orderPriceUnit" :decimals="orderPriceDecimals" @update:unit="setOrderPriceUnit" @update:decimals="setOrderPriceDecimals" />
+        <button type="button" class="btn btn-ghost btn-block run-report-btn" @click="showRunReports = true">Run reports</button>
+        <div v-if="ordersOverviewTab === 'running' && ordersOverviewStopAll.total > 0" class="orders-stop-all">
+          <button type="button" class="btn btn-danger btn-block" @click="stopAllOrdersAndGrids"><FontAwesomeIcon :icon="['fas', 'stop']" /> Stop all{{ ordersOverviewWalletSelected !== 'all' ? ` in ${ordersOverviewWalletSelected}` : '' }} ({{ ordersOverviewStopAll.total }})</button>
+        </div>
+      </div>
       <HistoryClearBar v-if="ordersOverviewTab === 'history'" :cancelled="ordersOverviewHistoryCounts.cancelled" :finished="ordersOverviewHistoryCounts.finished" @clear="clearOverviewHistory" />
 
       <p v-if="!ordersOverviewItems.length && !(ordersOverviewTab === 'running' && ordersOverviewAutopilot)" class="trade-empty">
@@ -15333,10 +15338,6 @@ onBeforeUnmount(() => {
         <span class="autopilot-pinned-text"><strong>{{ ordersOverviewAutopilot.title }}</strong><span>{{ ordersOverviewAutopilot.detail }} · managed in Autopilot</span></span>
         <span class="autopilot-pinned-open">Open <FontAwesomeIcon :icon="['fas', 'chevron-right']" /></span>
       </button>
-
-      <div v-if="ordersOverviewTab === 'running' && ordersOverviewStopAll.total > 0" class="limit-order-item-actions">
-        <button type="button" class="btn btn-danger btn-block" @click="stopAllOrdersAndGrids"><FontAwesomeIcon :icon="['fas', 'stop']" /> Stop all{{ ordersOverviewWalletSelected !== 'all' ? ` in ${ordersOverviewWalletSelected}` : '' }} ({{ ordersOverviewStopAll.total }})</button>
-      </div>
 
       <OrdersSummaryCard
         v-if="ordersOverviewTab === 'running' && ordersOverviewItems.length"
@@ -15356,36 +15357,44 @@ onBeforeUnmount(() => {
           <span v-if="ordersOverviewTab === 'running'" class="orders-actions" role="presentation"></span>
         </div>
         <div v-for="item in ordersOverviewItems" :key="`${item.kind}-${item.id}`" class="orders-row" role="row" :title="ordersOverviewRowTitle(item)">
-          <button type="button" class="orders-cols orders-main" :aria-label="`Open ${ordersOverviewTokenLabel(item)} details`" @click="openOrdersOverviewDetail(item)">
-            <span class="orders-cell" role="cell">
-              <span class="orders-token">
-                <AssetIcon size="sm" :uri="orderIconUri(ordersOverviewCategory(item))" :alt="`${ordersOverviewTokenLabel(item)} icon`" :visible="isOrderIconVisible(ordersOverviewCategory(item))" @icon-error="onOrderIconError($event, ordersOverviewCategory(item))" />
-                <span class="orders-token-text">
-                  <strong class="orders-l1">{{ ordersOverviewTokenLabel(item) }}</strong>
-                  <VerifiedBadge :category="ordersOverviewCategory(item)" />
-                  <span class="orders-l2 orders-kind" :class="item.kind === 'order' ? item.order.side : 'grid'">{{ item.kind === 'order' ? (item.order.side === 'buy' ? 'Buy' : 'Sell') : 'Grid' }}</span>
-                  <span v-if="ordersOverviewShowWallet" class="orders-l2 orders-wallet" :class="{ 'is-background': ordersOverviewRunsInBackground(item) }" :title="ordersOverviewRunsInBackground(item) ? `Runs in the background with wallet ${ordersOverviewItemWallet(item)}` : `Wallet ${ordersOverviewItemWallet(item)}`"><FontAwesomeIcon :icon="['fas', 'wallet']" /> {{ ordersOverviewItemWallet(item) }}</span>
+          <div class="orders-line" role="presentation">
+            <button type="button" class="orders-cols orders-main" :aria-label="`Open ${ordersOverviewTokenLabel(item)} details`" @click="openOrdersOverviewDetail(item)">
+              <span class="orders-cell" role="cell">
+                <span class="orders-token">
+                  <AssetIcon size="sm" :uri="orderIconUri(ordersOverviewCategory(item))" :alt="`${ordersOverviewTokenLabel(item)} icon`" :visible="isOrderIconVisible(ordersOverviewCategory(item))" @icon-error="onOrderIconError($event, ordersOverviewCategory(item))" />
+                  <span class="orders-token-text">
+                    <span class="orders-symbol-line">
+                      <strong class="orders-l1">{{ ordersOverviewTokenLabel(item) }}</strong>
+                      <VerifiedBadge compact :category="ordersOverviewCategory(item)" />
+                    </span>
+                    <span class="orders-kind" :class="item.kind === 'order' ? item.order.side : 'grid'">{{ item.kind === 'order' ? (item.order.side === 'buy' ? 'Buy' : 'Sell') : 'Grid' }}</span>
+                    <span v-if="ordersOverviewShowWallet" class="orders-wallet" :class="{ 'is-background': ordersOverviewRunsInBackground(item) }" :title="ordersOverviewRunsInBackground(item) ? `Runs in the background with wallet ${ordersOverviewItemWallet(item)}` : `Wallet ${ordersOverviewItemWallet(item)}`">{{ ordersOverviewItemWallet(item) }}</span>
+                  </span>
                 </span>
               </span>
+              <span class="orders-cell" role="cell">
+                <span class="orders-l1">{{ ordersOverviewPriceText(item) }}</span>
+                <span class="orders-l2">{{ item.kind === 'grid' ? ordersOverviewPriceSub(item).replace(/^to /, 'Grid ') : ordersOverviewPriceSub(item) }}</span>
+              </span>
+              <span class="orders-cell" role="cell">
+                <span class="orders-l1">{{ ordersOverviewInvestedText(item) }}</span>
+                <span class="orders-l2">{{ ordersOverviewInvestedSub(item) }}</span>
+              </span>
+              <span class="orders-cell" role="cell">
+                <span class="orders-l1"><em class="cex-flag orders-flag" :class="`status-${item.kind === 'order' ? item.order.status : item.grid.status}`">{{ ordersOverviewStatusText(item) }}</em></span>
+                <span class="orders-l2 orders-pnl" :class="ordersOverviewStatusTone(item)">
+                  <span v-for="part in ordersOverviewStatusSub(item)" :key="part">{{ part }}</span>
+                </span>
+              </span>
+            </button>
+            <span v-if="ordersOverviewTab === 'running'" class="orders-actions" role="cell">
+              <button v-if="ordersOverviewCanResume(item)" type="button" class="orders-icon-btn" :aria-label="`Resume ${ordersOverviewTokenLabel(item)}`" title="Resume" @click="ordersOverviewResume(item)"><FontAwesomeIcon :icon="['fas', 'play']" /></button>
+              <button v-if="ordersOverviewCanCancel(item)" type="button" class="orders-icon-btn" :aria-label="`${item.kind === 'order' ? 'Cancel' : 'Stop'} ${ordersOverviewTokenLabel(item)}`" :title="item.kind === 'order' ? 'Cancel order' : 'Stop grid'" @click="ordersOverviewCancel(item)"><FontAwesomeIcon :icon="['fas', item.kind === 'order' ? 'xmark' : 'stop']" /></button>
             </span>
-            <span class="orders-cell" role="cell">
-              <span class="orders-l1">{{ ordersOverviewPriceText(item) }}</span>
-              <span class="orders-l2">{{ ordersOverviewPriceSub(item) }}</span>
-            </span>
-            <span class="orders-cell" role="cell">
-              <span class="orders-l1">{{ ordersOverviewInvestedText(item) }}</span>
-              <span class="orders-l2">{{ ordersOverviewInvestedSub(item) }}</span>
-            </span>
-            <span class="orders-cell" role="cell">
-              <span class="orders-l1"><em class="cex-flag orders-flag" :class="`status-${item.kind === 'order' ? item.order.status : item.grid.status}`">{{ ordersOverviewStatusText(item) }}</em></span>
-              <span class="orders-l2" :class="ordersOverviewStatusTone(item)">{{ ordersOverviewStatusSub(item) }}</span>
-            </span>
-          </button>
-          <span v-if="ordersOverviewTab === 'running'" class="orders-actions" role="cell">
-            <button v-if="ordersOverviewCanResume(item)" type="button" class="orders-icon-btn" :aria-label="`Resume ${ordersOverviewTokenLabel(item)}`" title="Resume" @click="ordersOverviewResume(item)"><FontAwesomeIcon :icon="['fas', 'play']" /></button>
-            <button v-if="ordersOverviewCanCancel(item)" type="button" class="orders-icon-btn" :aria-label="`${item.kind === 'order' ? 'Cancel' : 'Stop'} ${ordersOverviewTokenLabel(item)}`" :title="item.kind === 'order' ? 'Cancel order' : 'Stop grid'" @click="ordersOverviewCancel(item)"><FontAwesomeIcon :icon="['fas', item.kind === 'order' ? 'xmark' : 'stop']" /></button>
-          </span>
-          <OrderRowSparkline class="orders-row-chart" :category="ordersOverviewCategory(item)" :indexer-url="CAULDRON_INDEXER_URL" :label="ordersOverviewTokenLabel(item)" />
+          </div>
+          <div class="orders-row-chart">
+            <OrderRowSparkline day-change :category="ordersOverviewCategory(item)" :indexer-url="CAULDRON_INDEXER_URL" :label="ordersOverviewTokenLabel(item)" />
+          </div>
         </div>
       </div>
       <p class="hint">Tap a row for details and activity, then go back to return here. Hover or long-press for notes. Orders only run while Purze is open with the wallet unlocked.</p>

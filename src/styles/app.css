@@ -4875,7 +4875,7 @@
   line-height: 16px;
 }
 
-/* Orders overview table: fixed-height rows, one shared column template */
+/* Orders overview: normal flow only. Each row is the main line, then its own sparkline line. */
 .orders-table {
   --orders-actions-width: 0px;
   display: grid;
@@ -4883,35 +4883,34 @@
 }
 
 .orders-table.has-actions {
-  --orders-actions-width: 76px;
+  --orders-actions-width: 34px;
 }
 
 .orders-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--orders-actions-width);
-  grid-template-rows: minmax(0, 1fr) 16px;
-  align-items: center;
-  height: 76px;
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
   border-bottom: 1px solid var(--border-soft);
 }
 
+.orders-row.orders-head,
+.orders-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--orders-actions-width);
+  align-items: center;
+  column-gap: 4px;
+}
+
 .orders-row.orders-head {
-  grid-template-rows: 1fr;
-  height: 30px;
+  padding-bottom: 6px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .orders-row-chart {
-  grid-column: 1;
-  justify-self: center;
-  align-self: center;
-  width: 54px;
-  height: 12px;
-  padding: 0;
+  padding: 6px 0 8px;
 }
 
 .orders-cols {
@@ -4923,12 +4922,11 @@
 }
 
 .orders-table-4 .orders-cols {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 0.9fr);
-  gap: 6px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.05fr) minmax(0, 0.8fr) minmax(0, 0.95fr);
+  gap: 4px;
 }
 
 .orders-main {
-  height: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -4944,21 +4942,22 @@
 }
 
 .orders-cell {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   min-width: 0;
 }
 
 .orders-l1,
 .orders-l2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
 .orders-l1 {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -4967,7 +4966,33 @@
   font-size: 11px;
 }
 
+.orders-pnl {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 3px;
+}
+
+.orders-symbol-line {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.orders-symbol-line .orders-l1,
+.orders-wallet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .orders-kind {
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 14px;
   font-weight: 800;
   text-transform: uppercase;
 }
@@ -4991,7 +5016,8 @@
 
 .orders-actions {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 4px;
 }
 
@@ -5295,16 +5321,19 @@
 .orders-token {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  max-width: 100%;
   min-width: 0;
 }
 
 .orders-token .asset-icon {
-  --size: 26px;
+  --size: 20px;
 }
 
 .orders-token-text {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   min-width: 0;
 }
@@ -7438,12 +7467,9 @@
 }
 
 .orders-wallet {
-  display: block;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10.5px;
+  color: #9ca3af;
+  font-size: 10px;
 }
 
 .orders-wallet.is-background {
@@ -7554,7 +7580,13 @@ a.token-logo-link:active {
   accent-color: var(--accent);
 }
 
-.run-report-btn { position: relative; align-self: flex-start; margin: 4px 0 8px; min-height: 40px; }
+.orders-controls { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.orders-controls > * { margin: 0; }
+.orders-controls .orders-wallet-filter,
+.orders-controls .price-display-bar { margin: 0; }
+.orders-controls .btn { min-height: 44px; }
+.run-report-btn { position: relative; }
+.orders-stop-all .btn { background: var(--accent-soft); }
 
 /* ---- Wallet list: summary, search, filters, pins ---- */
 .total-strip-split {
@@ -7946,7 +7978,3 @@ a.token-logo-link:active {
 .quick-chips .mini-btn { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 6px; }
 .grid-advanced > summary small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
 
-/* Trading list: wrap instead of cutting off names, wallets and P/L. */
-.orders-token-text, .orders-token-text *, .orders-cell:last-child .orders-l2 {
-  white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
-}

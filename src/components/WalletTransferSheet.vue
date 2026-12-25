@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExplorerLink from './ExplorerLink.vue';
 // Move BCH or CashTokens from one of your saved wallets to another without switching the active wallet.
 // The sheet only collects the choices; opening the wallets, the locked-funds check and the broadcast all
 // happen in the callbacks App.vue passes in, so the same safety rules apply as for a normal send.
@@ -396,7 +397,7 @@ onMounted(() => {
           <div class="xfer-box">
             <p><FontAwesomeIcon :icon="['fas', 'check']" /> Sent {{ sentSummary }}.</p>
             <p v-if="resultTxId" class="xfer-muted">
-              <a class="cex-link" :href="txUrl(resultTxId)" target="_blank" rel="noopener noreferrer">{{ resultTxId.slice(0, 8) }}…{{ resultTxId.slice(-6) }}</a>
+              <ExplorerLink :txid="resultTxId" :href="txUrl(resultTxId)" />
             </p>
           </div>
           <p class="hint">Balances update in a few seconds, once the transaction is seen on the network.</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExplorerLink from './ExplorerLink.vue';
 // Quick in-app swap between BCH and any Cauldron token. Rates are Cauldron's pool rates and Purze
 // adds no fee. Pools are refreshed every few seconds and the quote is recomputed locally while typing.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -1207,7 +1208,7 @@ onBeforeUnmount(() => {
             <span v-if="resultNote" class="hint">{{ resultNote }}</span>
             <span class="hint">Broadcast to the network. Your balance updates as soon as it is seen.</span>
             <span class="swap-links">
-              <a v-for="txid in resultTxIds" :key="txid" class="cex-link" :href="txUrl(txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
+              <ExplorerLink v-for="txid in resultTxIds" :key="txid" :txid="txid" :href="txUrl(txid)" />
             </span>
           </div>
           <div class="swap-actions">
@@ -1291,7 +1292,7 @@ onBeforeUnmount(() => {
             </div>
             <p v-for="line in guanacoPreviewLines" :key="line" class="swap-muted guanaco-preview-line">{{ line }}</p>
             <p v-if="guanacoPreviewError" class="swap-warn guanaco-preview-line" role="alert">{{ guanacoPreviewError }}</p>
-            <p v-if="guanacoSentTxid" class="swap-muted guanaco-preview-line">Sent. <a class="cex-link" :href="txUrl(guanacoSentTxid)" target="_blank" rel="noopener noreferrer">{{ guanacoSentTxid.slice(0, 8) }}…{{ guanacoSentTxid.slice(-6) }}</a></p>
+            <p v-if="guanacoSentTxid" class="swap-muted guanaco-preview-line">Sent. <ExplorerLink :txid="guanacoSentTxid" :href="txUrl(guanacoSentTxid)" /></p>
           </div>
           <InfoHint v-if="quote && !guanacoOnly" class="swap-rate-note" title="Why Rate and Avg. rate differ">
             {{ rateExplanation }}
@@ -1317,7 +1318,7 @@ onBeforeUnmount(() => {
           <p v-if="swapNotice" class="hint" role="status">{{ swapNotice }}</p>
           <p v-if="swapError" class="hint swap-warn" role="alert">{{ swapError }}</p>
           <p v-if="swapError && resultTxIds.length" class="hint">
-            <a v-for="txid in resultTxIds" :key="txid" class="cex-link" :href="txUrl(txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
+            <ExplorerLink v-for="txid in resultTxIds" :key="txid" :txid="txid" :href="txUrl(txid)" />
           </p>
 
           <button type="button" class="btn btn-primary" :disabled="!!blocker || (guanacoSelected ? guanacoBusy : isSwapping)" @click="guanacoSelected ? guanacoPrimary() : reviewSwap()">

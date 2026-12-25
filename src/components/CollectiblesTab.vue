@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExplorerLink from './ExplorerLink.vue';
 // "Collectibles" dashboard tab: the wallet's CashToken NFTs, grouped by collection.
 // Lazy by design: this component is only loaded when the tab is opened, collections start collapsed,
 // and an NFT's metadata and image are only requested when its tile is about to be seen.
@@ -384,7 +385,7 @@ const shortHash = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}â
               <div class="info-row">
                 <dt class="info-label">UTXO</dt>
                 <dd class="info-value nft-fact-value">
-                  <a class="cex-link" :href="txUrl(selected.txid)" target="_blank" rel="noopener noreferrer">{{ selected.txid.slice(0, 8) }}â€¦{{ selected.txid.slice(-6) }}:{{ selected.vout }}</a>
+                  <ExplorerLink :txid="selected.txid" :href="txUrl(selected.txid)" :suffix="`:${selected.vout}`" />
                   <button type="button" class="mini-btn nft-copy-btn" aria-label="Copy UTXO" title="Copy UTXO" @click="copy(selected.id, 'UTXO')">
                     <FontAwesomeIcon :icon="['fas', 'copy']" />
                   </button>

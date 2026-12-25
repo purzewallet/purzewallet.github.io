@@ -66,7 +66,8 @@ async function runCheck(ctx: CauldronContext, force: boolean): Promise<void> {
   status.value = 'loading';
   errorMessage.value = '';
 
-  const promise = (async () => {
+  let promise!: Promise<void>; // assigned below; only read after an await
+  promise = (async () => {
     try {
       const prefix = ctx.isMainnet ? 'bitcoincash' : 'bchtest';
       const { pools, failedOwners } = await fetchCauldronPools(ctx.lookup, ctx.ownerPkhs, prefix);

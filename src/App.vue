@@ -7,7 +7,7 @@ import { addTokenLock, describeLockSources, emptyLockBreakdown, lockSources, spl
 import { installSheetBehavior } from './lib/sheetBehavior';
 import { consolidateTx, type ActivityKind } from './lib/activity';
 import NumberFlow from '@number-flow/vue';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { provide, computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue';
 import { BaseWallet, Config, DefaultProvider, HDWallet, NetworkType, TestNetHDWallet, TestNetWallet, TokenMintRequest, TokenSendRequest, UnitEnum, Wallet, WatchWallet, convert } from 'mainnet-js';
 import { IndexedDBProvider } from '@mainnet-cash/indexeddb-storage';
 import type { IWalletKit, WalletKitTypes } from '@reown/walletkit';
@@ -354,7 +354,10 @@ const USD_FIAT_RATE_API_URL = `https://v6.exchangerate-api.com/v6/${USD_FIAT_RAT
 const USD_FIAT_RATE_FALLBACK_URL = `https://api.exchangerate.host/latest?base=USD&symbols=${SUPPORTED_FIAT_CURRENCIES.join(',')}`;
 const TOKEN_EXPLORER_BASE_URL = 'https://tokenexplorer.cash/?tokenId=';
 import VerifiedBadge from './components/VerifiedBadge.vue';
+import ExplorerLink from './components/ExplorerLink.vue';
+import TxList from './components/TxList.vue';
 import { groupTradeHistory, type HistoryEntry } from './lib/tradeHistoryGroups';
+import { readRejectedTxLog } from './lib/rejectedTxLog';
 import OrdersSummaryCard from './components/OrdersSummaryCard.vue';
 import { parseSwapLink, toknCapEmbedUrl, toknCapTokenUrl } from './lib/tokncap';
 const LIMIT_ORDERS_STORAGE_KEY = 'purze.limitOrders.v1';
@@ -411,7 +414,7 @@ const walletBalances = ref<Record<string, WalletBalanceEntry>>({});
 const walletNfts = ref<Record<string, boolean>>({});
 const activeWalletName = ref('');
 const activeWalletType = ref<WalletKind>('single');
-const activeWallet = ref<ActiveWallet | null>(null);
+const activeWallet = ref<ActiveWallet | null>(null) as Ref<ActiveWallet | null>; // keep the wallet classes’ own types
 
 const newWalletName = ref('');
 const mode = ref<'create' | 'import'>('create');
@@ -1376,7 +1379,7 @@ const selectedTokenSendHistory = computed<TokenSendHistoryRow[]>(() => {
   if (!category) return [];
 
   return tokenSendHistory.value
-    .map((item) => {
+    .map((item): TokenSendHistoryRow | null => {
       const tokenChange = item.tokenAmountChanges.find((change) => change.category === category);
       if (!tokenChange || tokenChange.amount === 0n) return null;
       return {
@@ -1391,7 +1394,7 @@ const selectedTokenSendHistory = computed<TokenSendHistoryRow[]>(() => {
     .slice(0, 10);
 });
 const selectedBchSendHistory = computed<BchSendHistoryRow[]>(() => tokenSendHistory.value
-  .map((item) => {
+  .map((item): BchSendHistoryRow | null => {
     const rawValueChange = Math.trunc(item.valueChange ?? 0);
     if (!Number.isFinite(rawValueChange) || rawValueChange === 0) return null;
     const amountSats = BigInt(Math.abs(rawValueChange));
@@ -1426,7 +1429,7 @@ function showBrowserNotification(entry: NotificationEventItem) {
       tag: entry.id,
       renotify: false,
       silent: false,
-    });
+    } as NotificationOptions & { renotify?: boolean });
     notification.onclick = () => {
       window.focus();
     };
@@ -3980,7 +3983,7 @@ const autopilotHoldPrompt = computed(() => {
   if (round.phase === 'buying') {
     return { buying: true, ready: true, text: `Autopilot was away ${away}. The ${name} buy was priced before that.` };
   }
-  const price = autopilotMarketUpdatedAt.value > watch.heldSince ? autopilotMarketScaled.value : null;
+  const price = autopilotMarketUpdatedAt.value! > watch.heldSince ? autopilotMarketScaled.value : null;
   if (price === null || !round.entryPriceBch || !round.tokenAmountRaw) {
     return { buying: false, ready: false, text: `Autopilot was away ${away}. Getting the current ${name} price…` };
   }
@@ -6981,6 +6984,23 @@ function autoSpotGridHistoryEntries(grid: AutoSpotGrid): HistoryEntry[] {
   return entries;
 }
 
+provide('notifyCopy', (message: string) => { status.value = message; });
+
+const rejectedLogNote = ref('');
+async function copyRejectedTxLog() {
+  const entries = readRejectedTxLog();
+  if (!entries.length) {
+    rejectedLogNote.value = 'Nothing logged yet. Only rejections from now on are recorded.';
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(entries, null, 2));
+    rejectedLogNote.value = `Copied ${entries.length} logged rejection${entries.length === 1 ? '' : 's'}.`;
+  } catch {
+    rejectedLogNote.value = 'Could not copy. Your browser blocked the clipboard.';
+  }
+}
+
 function failedRangeText(from: number, to: number): string {
   const start = formatCompactTradeTime(from || undefined);
   if (start === formatCompactTradeTime(to || undefined)) return start;
@@ -8027,7 +8047,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
         const crossedBuyLevel = levelPricesBch
           .map((price, index) => ({ price, index }))
           .filter(({ price, index }) =>
-            index < grid.gridQuantity
+            index < grid!.gridQuantity
             && index !== soldLine
             && buyReference > price
             && marketTriggerPrice <= price
@@ -8145,7 +8165,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
     status: 'pending',
     amountRaw: action.amountRaw.toString(),
     limitPriceBch: formatFixedDecimal(action.limitPriceBchScaled, LIMIT_PRICE_DECIMALS),
-    levelIndex: tradeLevelIndex,
+    levelIndex: tradeLevelIndex as number | undefined,
     lotId: tradeLotId,
     createdAt: existingPendingTrade?.createdAt ?? now,
     updatedAt: now,
@@ -8175,19 +8195,19 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
       wallet,
       walletAddressAtStart,
       transientOrder,
-      () => isTradingWalletCurrent(grid.walletName, wallet),
+      () => isTradingWalletCurrent(grid!.walletName, wallet),
       { poolSnapshot: getLivePoolSnapshot(grid.category) ?? undefined, continueSplit: action.kind === 'exit' },
     );
     if (result.kind === 'waiting') {
       if (action.kind === 'exit') scheduleGridExitRecheck(grid.id);
-      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid.id) ?? grid;
+      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid!.id) ?? grid;
       const updatedAt = Date.now();
       // Our own first part pushed the price past the entry limit. Don't retry for ever: run the grid with what was bought.
       if (
         action.kind === 'seed'
         && result.reason === 'price'
         && autoSpotGridHoldingAmountRaw(currentGrid) > 0n
-        && updatedAt - pendingTrade.createdAt >= AUTO_GRID_SEED_STALL_MS
+        && updatedAt - pendingTrade.createdAt! >= AUTO_GRID_SEED_STALL_MS
       ) {
         const message = 'Grid started with the part of the initial buy that fit the pool; the unspent BCH stays in the grid';
         updateAutoSpotGrid(grid.id, {
@@ -8216,7 +8236,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
 
     broadcastTransactionIds = result.transactionIds;
     gridLastBroadcastAt.set(grid.walletName, Date.now());
-    grid = autoSpotGrids.value.find((candidate) => candidate.id === grid.id) ?? grid;
+    grid = autoSpotGrids.value.find((candidate) => candidate.id === grid!.id) ?? grid;
     const supplySats = BigInt(result.supplyRaw);
     const demandRaw = BigInt(result.demandRaw);
     const transactionIds = [...grid.transactionIds, ...result.transactionIds];
@@ -8259,7 +8279,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
       const held = lots.find((lot) => lot.status === 'holding' && lot.buyLevelIndex === bought.buyLevelIndex);
       lots = held ? lots.map((lot) => lot === held ? addToGridLot(lot, bought) : lot) : [...lots, bought];
       cashBalanceSats -= supplySats;
-      message = `Grid buy filled at level ${action.lot.buyLevelIndex + 1}`;
+      message = `Grid buy filled at level ${action.lot.buyLevelIndex! + 1}`;
     } else {
       const proceedsSats = demandRaw;
       cashBalanceSats += proceedsSats;
@@ -8377,7 +8397,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
       ? error.transactionIds
       : broadcastTransactionIds;
     if (partialTransactionIds.length > 0) {
-      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid.id) ?? grid;
+      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid!.id) ?? grid;
       const message = error instanceof Error ? error.message : String(error);
       const updatedAt = Date.now();
       updateAutoSpotGrid(grid.id, {
@@ -8398,7 +8418,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
       pushNotification('tradingActivity', `Auto Spot Grid ${grid.displayName} needs attention: a partial transaction was broadcast. Inspect wallet activity (${grid.walletName}).`);
       status.value = `Auto Spot Grid needs attention: ${grid.displayName} · ${grid.walletName}`;
     } else if (executionModule && error instanceof executionModule.CauldronPoolFeedError) {
-      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid.id) ?? grid;
+      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid!.id) ?? grid;
       const message = `${error.message}; retrying`;
       const updatedAt = Date.now();
       updateAutoSpotGrid(grid.id, {
@@ -8411,7 +8431,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HD
       });
     } else {
       const message = error instanceof Error ? error.message : String(error);
-      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid.id) ?? grid;
+      const currentGrid = autoSpotGrids.value.find((candidate) => candidate.id === grid!.id) ?? grid;
       const updatedAt = Date.now();
       updateAutoSpotGrid(grid.id, {
         status: 'failed',
@@ -9426,9 +9446,17 @@ function formatNotificationDay(createdAt: number): string {
   return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
+function explorerTx(txid: string): string {
+  return explorerTxUrl(explorerId.value, customExplorer.value, txid);
+}
+
+function historyTxUrl(hash: string): string {
+  return isChipnet.value ? `${CHIPNET_EXPLORER_BASE_URL}/tx/${hash}` : explorerTx(hash);
+}
+
 function openTokenHistoryTransaction(hash: string) {
   if (!hash) return;
-  const url = isChipnet.value ? `${CHIPNET_EXPLORER_BASE_URL}/tx/${hash}` : explorerTxUrl(explorerId.value, customExplorer.value, hash);
+  const url = historyTxUrl(hash);
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
@@ -10990,7 +11018,7 @@ function toTokenAwareAddress(address: string): string | null {
   const decoded = cashAddressToLockingBytecode(address);
   if (typeof decoded === 'string') return null;
   const prefix = address.includes(':') ? address.split(':')[0] : 'bitcoincash';
-  const encoded = lockingBytecodeToCashAddress({ bytecode: decoded.bytecode, prefix, tokenSupport: true });
+  const encoded = lockingBytecodeToCashAddress({ bytecode: decoded.bytecode, prefix: prefix as 'bitcoincash' | 'bchtest' | 'bchreg', tokenSupport: true });
   return typeof encoded === 'string' ? null : encoded.address;
 }
 
@@ -12384,7 +12412,8 @@ function getSigningInfo(topic: string) {
     };
   }
 
-  if (!(activeWallet.value instanceof Wallet || activeWallet.value instanceof TestNetWallet)) {
+  // TestNetWallet extends Wallet, so this one check covers both.
+  if (!(activeWallet.value instanceof Wallet)) {
     throw new Error('Unsupported wallet type for single-address signing');
   }
 
@@ -12791,7 +12820,6 @@ async function initWalletConnect() {
     walletConnectRuntime.__purzeWalletConnectCore = core;
     const appOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://example.com';
     const instance = await WalletKit.init({
-      // @ts-expect-error WalletKit expects a stricter ICore relayUrl typing than Core runtime provides.
       core,
       metadata: {
         name: 'Purze BCH Wallet',
@@ -14422,7 +14450,7 @@ async function submitCauldronDeposit(input: DepositInput) {
     const sats = parseBchToSats(input.bchText);
     const tokens = parseTokenAmount(input.tokenText, decimals);
     const sendAsTokenRequest = (cashaddr: string, addSats: bigint, addTokens: bigint) =>
-      new TokenSendRequest({ cashaddr, category: tokenId, amount: addTokens, value: Number(addSats), unit: UnitEnum.SAT } as ConstructorParameters<typeof TokenSendRequest>[0]);
+      new TokenSendRequest({ cashaddr, category: tokenId, amount: addTokens, value: addSats, unit: UnitEnum.SAT } as ConstructorParameters<typeof TokenSendRequest>[0]);
 
     if (state.mode === 'create') {
       if (!sats || !tokens) throw new Error('Check the amounts and try again.');
@@ -14537,10 +14565,11 @@ async function refreshExposedFunds() {
   if (!address || isCheckingExposedFunds.value) return;
   isCheckingExposedFunds.value = true;
   exposedFundsError.value = '';
-  let watcher: { getUtxos: () => Promise<{ satoshis: bigint; token?: { category?: string } }[]>; stop?: () => Promise<unknown> } | null = null;
+  type Watcher = { getUtxos: () => Promise<{ satoshis: bigint; token?: { category?: string } }[]>; stop?: () => Promise<unknown> };
+  let watcher: Watcher | null = null;
   try {
     const isMainnet = activeWallet.value?.network === NetworkType.Mainnet;
-    watcher = (isMainnet ? await Wallet.watchOnly(address) : await TestNetWallet.watchOnly(address)) as unknown as NonNullable<typeof watcher>;
+    watcher = (isMainnet ? await Wallet.watchOnly(address) : await TestNetWallet.watchOnly(address)) as unknown as Watcher;
     const utxos = await watcher.getUtxos();
     let sats = 0n;
     const categories = new Set<string>();
@@ -16761,12 +16790,7 @@ onBeforeUnmount(() => {
                         <dt>Status</dt><dd>{{ order.status }}</dd>
                         <dt>Created</dt><dd>{{ formatAutoSpotGridTradeTime(order.createdAt) }}</dd>
                         <template v-if="order.message"><dt>Note</dt><dd>{{ order.message }}</dd></template>
-                        <template v-if="order.transactionIds.length">
-                          <dt>Transaction</dt>
-                          <dd>
-                            <a v-for="txid in order.transactionIds" :key="txid" class="cex-link" :href="explorerTxUrl(explorerId, customExplorer, txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
-                          </dd>
-                        </template>
+                        <dt>Transaction</dt><dd><TxList :txids="order.transactionIds" :tx-url="explorerTx" :pending="['active', 'executing'].includes(order.status)" /></dd>
                       </dl>
                     </div>
                   </div>
@@ -17730,6 +17754,10 @@ onBeforeUnmount(() => {
                             <span>{{ formatAutoSpotGridTradeTime(attempt.updatedAt ?? attempt.createdAt) }}</span>
                             <span>{{ attempt.message || 'Retry - no fill' }}</span>
                           </li>
+                          <li>
+                            <button type="button" class="mini-btn" @click="copyRejectedTxLog">Copy input log</button>
+                            <span aria-live="polite">{{ rejectedLogNote }}</span>
+                          </li>
                         </ul>
                       </template>
                       <template v-else v-for="trade in [entry.trade]" :key="trade.id">
@@ -17751,12 +17779,7 @@ onBeforeUnmount(() => {
                           <template v-if="trade.message">
                             <dt>Note</dt><dd>{{ trade.message }}</dd>
                           </template>
-                          <template v-if="trade.transactionIds.length">
-                            <dt>Transaction</dt>
-                            <dd>
-                              <a v-for="txid in trade.transactionIds" :key="txid" class="cex-link" :href="explorerTxUrl(explorerId, customExplorer, txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
-                            </dd>
-                          </template>
+                          <dt>Transaction</dt><dd><TxList :txids="trade.transactionIds" :tx-url="explorerTx" :pending="trade.status === 'pending'" /></dd>
                         </dl>
                       </template>
                     </div>
@@ -17787,6 +17810,7 @@ onBeforeUnmount(() => {
                         <dl v-if="expandedActivityRows[row.trigger.id]" class="cex-detail">
                           <dt>Type</dt><dd>{{ autoSpotGridTriggerTitle(row.trigger) }}</dd>
                           <dt>Status</dt><dd>{{ autoSpotGridTriggerStatusText(row.trigger) }}</dd>
+                          <dt>Transaction</dt><dd><TxList :txids="[]" :tx-url="explorerTx" pending /></dd>
                           <template v-if="row.trigger.kind !== 'exit'">
                             <dt>Trigger price</dt><dd>{{ formatTriggerPriceDetail(row.trigger.priceUsdScaled) }}</dd>
                           </template>
@@ -17810,9 +17834,8 @@ onBeforeUnmount(() => {
                     </button>
                   </div>
                 </details>
-                <div class="limit-order-item-actions">
-                  <button v-if="grid.status === 'failed' || grid.status === 'interrupted'" type="button" class="mini-btn" @click="resumeAutoSpotGrid(grid)"><FontAwesomeIcon :icon="['fas', 'play']" /> Resume</button>
-                  <a v-for="txid in grid.transactionIds" :key="txid" class="mini-btn" :href="explorerTxUrl(explorerId, customExplorer, txid)" target="_blank" rel="noopener noreferrer">View {{ txid.slice(0, 8) }}</a>
+                <div v-if="grid.status === 'failed' || grid.status === 'interrupted'" class="limit-order-item-actions">
+                  <button type="button" class="mini-btn" @click="resumeAutoSpotGrid(grid)"><FontAwesomeIcon :icon="['fas', 'play']" /> Resume</button>
                 </div>
                 </template>
               </article>
@@ -17842,12 +17865,7 @@ onBeforeUnmount(() => {
                     <template v-if="order.message">
                       <dt>Note</dt><dd>{{ order.message }}</dd>
                     </template>
-                    <template v-if="order.transactionIds.length">
-                      <dt>Transaction</dt>
-                      <dd>
-                        <a v-for="txid in order.transactionIds" :key="txid" class="cex-link" :href="explorerTxUrl(explorerId, customExplorer, txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
-                      </dd>
-                    </template>
+                    <dt>Transaction</dt><dd><TxList :txids="order.transactionIds" :tx-url="explorerTx" :pending="['active', 'executing'].includes(order.status)" /></dd>
                   </dl>
                   <div class="limit-order-item-actions">
                     <button v-if="order.status === 'active' || order.status === 'failed' || order.status === 'interrupted' || order.status === 'partial'" type="button" class="mini-btn" @click="cancelLimitOrder(order)"><FontAwesomeIcon :icon="['fas', 'xmark']" /> Cancel</button>
@@ -18024,7 +18042,7 @@ onBeforeUnmount(() => {
             <p class="hint" v-if="selectedSendToken">
               Available: {{ formatTokenAmount(unlockedTokenAmount(selectedSendToken.fungibleAmount, selectedSendToken.category), selectedSendToken.decimals) }}{{ selectedSendToken.symbol ? ` ${selectedSendToken.symbol}` : '' }}
             </p>
-            <p class="hint hint-warn" v-if="lockedTokenAmountFor(selectedSendToken.category) > 0n">
+            <p class="hint hint-warn" v-if="selectedSendToken && lockedTokenAmountFor(selectedSendToken.category) > 0n">
               <FontAwesomeIcon :icon="['fas', 'lock']" /> {{ formatTokenAmount(lockedTokenAmountFor(selectedSendToken.category), selectedSendToken.decimals) }}{{ selectedSendToken.symbol ? ` ${selectedSendToken.symbol}` : '' }} is locked by open limit orders and Auto Spot Grids.
             </p>
           </div>
@@ -18172,10 +18190,9 @@ onBeforeUnmount(() => {
                   </span>
                 </span>
               </button>
-              <button v-if="expandedActivityTx === row.hash" type="button" class="act-link" @click="openTokenHistoryTransaction(row.hash)">
-                <span class="mono">{{ formatHistoryTxHash(row.hash) }}</span>
-                <span>View in explorer</span>
-              </button>
+              <div v-if="expandedActivityTx === row.hash" class="act-link">
+                <ExplorerLink :txid="row.hash" :href="historyTxUrl(row.hash)" />
+              </div>
             </li>
           </ul>
         </div>

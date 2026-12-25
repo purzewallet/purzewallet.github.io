@@ -90,7 +90,7 @@ const changeText = computed(() => {
   return `24h ${percent > 0 ? '+' : ''}${percent.toFixed(2)}%`;
 });
 
-const isRising = computed(() => points.value.at(-1)?.v >= (points.value[0]?.v ?? Infinity));
+const isRising = computed(() => (points.value.at(-1)?.v as number) >= (points.value[0]?.v ?? Infinity));
 const path = computed(() => {
   const values = points.value.map((point) => point.v).filter((value) => Number.isFinite(value) && value > 0);
   if (values.length < 2) return '';

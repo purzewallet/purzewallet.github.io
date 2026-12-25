@@ -1,4 +1,4 @@
-import { binToHex, cashAddressToLockingBytecode, hexToBin } from '@bitauth/libauth';
+import { binToHex, cashAddressToLockingBytecode, decodeTransaction, hexToBin } from '@bitauth/libauth';
 import { PayoutAmountRuleType, SpendableCoinType } from '@cashlab/common';
 import type { PayoutRule, SpendableCoin } from '@cashlab/common/types.js';
 import { ElectrumClient, type ElectrumClientEvents, type RPCNotification } from '@electrum-cash/network';
@@ -8,6 +8,7 @@ import type { PoolTrade, PoolV0 } from '@cashlab/cauldron';
 import { HDWallet, NetworkType, Wallet } from 'mainnet-js';
 import type { LimitOrder } from './limitOrderMath';
 import type { LimitOrderSide } from './limitOrderMath';
+import { classifyInput, saveRejectedTx, type RejectedTx } from '../rejectedTxLog';
 import { findClosestDemandAtOrBelow, findLargestPassingAmount, MAX_PRICE_IMPACT_BPS, priceImpactBps, formatFixedDecimal, isBuyFillCloseEnough, isSellFillCloseEnough, isTradeWithinLimit, LIMIT_PRICE_DECIMALS, LIMIT_PRICE_SCALE, parseFixedDecimal, tradeAveragePriceBchScaled } from './limitOrderMath';
 
 export const CAULDRON_ROSTRUM_HOST = 'rostrum.riften.net';
@@ -457,6 +458,56 @@ export function verifyTradeTxLenient(exlab: ExchangeLab, transaction: Parameters
   }
 }
 
+/** Diagnostics for a failed broadcast. Never awaited and never throws, so the failure is handled as before. */
+function logRejectedInputs(
+  wallet: Wallet | HDWallet,
+  order: LimitOrder,
+  failure: {
+    txbins: Uint8Array[];
+    failedIndex: number;
+    sentTxids: string[];
+    coins: SpendableCoin[];
+    pools: PoolV0[];
+    poolsFrom: RejectedTx['poolsFrom'];
+    error: unknown;
+  },
+): void {
+  try {
+    const key = (outpoint: { txhash: Uint8Array; index: number }) => `${binToHex(outpoint.txhash)}:${outpoint.index}`;
+    const decoded = decodeTransaction(failure.txbins[failure.failedIndex]);
+    if (typeof decoded === 'string') return;
+    const walletCoins = new Set(failure.coins.map((coin) => key(coin.outpoint)));
+    const poolCoins = new Set(failure.pools.map((pool) => key(pool.outpoint)));
+    const earlier = new Set(failure.sentTxids);
+    const at = new Date().toISOString();
+    const entry: RejectedTx = {
+      id: `${at}-${order.category.slice(0, 8)}`,
+      at,
+      category: order.category,
+      side: order.side,
+      amountRaw: order.amountRaw,
+      poolsFrom: failure.poolsFrom,
+      step: failure.failedIndex + 1,
+      steps: failure.txbins.length,
+      error: failure.error instanceof Error ? failure.error.message : String(failure.error),
+      inputs: decoded.inputs.map((input) => {
+        const outpoint = `${binToHex(input.outpointTransactionHash)}:${input.outpointIndex}`;
+        return { outpoint, source: classifyInput(outpoint, walletCoins, poolCoins, earlier) };
+      }),
+    };
+    saveRejectedTx(entry);
+    void wallet.getUtxos().then((utxos) => {
+      const listed = new Set(utxos.map((utxo) => `${utxo.txid}:${utxo.vout}`));
+      for (const input of entry.inputs) {
+        if (input.source === 'wallet') input.stillListedByWallet = listed.has(input.outpoint);
+      }
+      saveRejectedTx(entry);
+    }).catch(() => { /* the entry without this detail is already saved */ });
+  } catch (error) {
+    console.warn('[purze] could not log rejected trade inputs', error);
+  }
+}
+
 export async function executeCauldronLimitOrder(
   wallet: Wallet | HDWallet,
   walletAddress: string,
@@ -501,9 +552,10 @@ export async function executeCauldronLimitOrder(
     spending_parameters: { type: SpendableCoinType.P2PKH, key: payoutKey },
     allow_mixing_native_and_token: false,
   };
+  const coins = await spendableCoinsForOrder(wallet, order);
   const transactions = await exlab.createChainedTradeTx(
     trade.entries,
-    await spendableCoinsForOrder(wallet, order),
+    coins,
     [payoutRule],
     null,
     TRANSACTION_FEE_PER_BYTE,
@@ -521,6 +573,15 @@ export async function executeCauldronLimitOrder(
       transactionIds.push(await wallet.submitTransaction(transaction.txbin));
     }
   } catch (error) {
+    logRejectedInputs(wallet, order, {
+      txbins: transactions.map((transaction) => transaction.txbin),
+      failedIndex: transactionIds.length,
+      sentTxids: transactionIds,
+      coins,
+      pools,
+      poolsFrom: options.poolSnapshot ? 'snapshot' : 'fetched',
+      error,
+    });
     throw new LimitOrderBroadcastError(
       `Could not confirm every transaction broadcast: ${error instanceof Error ? error.message : String(error)}`,
       transactionIds,

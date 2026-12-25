@@ -65,7 +65,7 @@ export function signWizardTransaction(request: NormalizedSignRequest, adapter: P
     return { privateKey: key.privateKey, pubkeyCompressed: key.pubkeyCompressed, lockingBytecodeHex };
   };
 
-  const bytes = createSignedWcTransactionWithKeys(wc, keyForInput);
+  const bytes = createSignedWcTransactionWithKeys(wc, keyForInput, { p2pkhSighashUtxos: true });
   const txid = binToHex(sha256.hash(sha256.hash(bytes)).reverse());
   return { hex: binToHex(bytes), txid, bytes };
 }

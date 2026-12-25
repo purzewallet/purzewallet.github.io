@@ -39,6 +39,8 @@ export function createSignedWcTransaction(
 export function createSignedWcTransactionWithKeys(
   wcTransactionObj: WcSignTransactionRequest,
   keyForInput: (inputIndex: number) => (SigningKeyInfo & { lockingBytecodeHex: string }) | undefined,
+  // Sign P2PKH inputs with SIGHASH_UTXOS (0x61), as Cashonize does for WizardConnect.
+  options: { p2pkhSighashUtxos?: boolean } = {},
 ) {
   const { transaction: wcTransactionItem, sourceOutputs } = wcTransactionObj;
 
@@ -93,6 +95,20 @@ export function createSignedWcTransactionWithKeys(
     } else {
       const inputLockingBytecodeHex = binToHex(correspondingSourceOutput.lockingBytecode);
       if (!correspondingSourceOutput.unlockingBytecode?.length && inputLockingBytecodeHex === walletLockingBytecodeHex) {
+        if (options.p2pkhSighashUtxos) {
+          const hashType =
+            SigningSerializationFlag.allOutputs | SigningSerializationFlag.utxos | SigningSerializationFlag.forkId;
+          const context: CompilationContextBch = { inputIndex: index, sourceOutputs, transaction: unsignedTransaction };
+          const preimage = generateSigningSerializationBch(context, {
+            coveredBytecode: correspondingSourceOutput.lockingBytecode,
+            signingSerializationType: new Uint8Array([hashType]),
+          });
+          const signature = secp256k1.signMessageHashSchnorr(privateKey, hash256(preimage));
+          if (typeof signature === 'string') throw new Error(`Signature error: ${signature}`);
+          // <65-byte signature> <33-byte public key>
+          input.unlockingBytecode = Uint8Array.from([0x41, ...signature, hashType, 0x21, ...pubkeyCompressed]);
+          continue;
+        }
         input.unlockingBytecode = {
           compiler,
           data: {

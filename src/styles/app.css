@@ -7978,3 +7978,35 @@ a.token-logo-link:active {
 .quick-chips .mini-btn { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 6px; }
 .grid-advanced > summary small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
 
+
+/* ---------- Limit orders & grids sheet ---------- */
+.trade-sheet .limit-order-item { border-color: #2d2742; border-radius: 12px; background: #1a1728; grid-template-columns: minmax(0, 1fr); }
+.grid-head { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.grid-status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.grid-status-row .limit-order-status { flex: 0 0 auto; }
+.trade-sheet .limit-order-status.status-active { display: inline-flex; align-items: center; gap: 5px; background: rgba(168, 85, 247, 0.2); color: #c084fc; }
+.trade-sheet .limit-order-status.status-active::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: grid-pulse 1.6s ease-in-out infinite; }
+@keyframes grid-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .trade-sheet .limit-order-status.status-active::before { animation: none; } }
+.grid-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.grid-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 44px; padding: 4px 6px; border: 1px solid #a855f7; border-radius: 12px; background: transparent; color: #c084fc; font: inherit; font-size: 14px; font-weight: 700; line-height: 1.1; text-align: center; cursor: pointer; }
+.grid-btn.is-primary { background: #a855f7; color: #fff; }
+.grid-btn.is-danger { border-color: #f87171; color: #f87171; }
+
+/* No gray buttons in this sheet */
+.trade-sheet .mini-btn:not(.is-on), .trade-sheet .btn-ghost, .trade-sheet .sheet-close { border: 1px solid rgba(168, 85, 247, 0.55); background: transparent; color: #c084fc; }
+.trade-sheet .tab.active, .trade-sheet .cex-tab.active { border-bottom-color: #a855f7; }
+.trade-sheet .trade-awake { margin-left: auto; color: #9ca3af; font-size: 13px; }
+
+.history-filters { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 6px 0; }
+.history-chip { flex: 0 0 auto; min-height: 44px; padding: 0 12px; border: 1px solid #2d2742; border-radius: 12px; background: transparent; color: #9ca3af; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.history-chip[aria-pressed='true'] { border-color: #a855f7; background: rgba(168, 85, 247, 0.2); color: #c084fc; }
+.history-hidden-line { min-height: 44px; border: 0; border-bottom: 1px solid var(--border-soft); background: none; color: #9ca3af; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.failed-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 2px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; opacity: 0.6; cursor: pointer; }
+.failed-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.failed-title { display: flex; align-items: center; min-width: 0; }
+.trade-sheet .cex-flag.status-failed { background: rgba(248, 113, 113, 0.2); color: #f87171; font-size: 10px; }
+.failed-chevron { color: #9ca3af; font-size: 11px; }
+.failed-chevron.is-open { transform: rotate(180deg); }
+.failed-attempts { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0 2px 10px 50px; list-style: none; font-size: 12px; }
+.failed-attempts li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; color: #9ca3af; }

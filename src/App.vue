@@ -354,6 +354,7 @@ const USD_FIAT_RATE_API_URL = `https://v6.exchangerate-api.com/v6/${USD_FIAT_RAT
 const USD_FIAT_RATE_FALLBACK_URL = `https://api.exchangerate.host/latest?base=USD&symbols=${SUPPORTED_FIAT_CURRENCIES.join(',')}`;
 const TOKEN_EXPLORER_BASE_URL = 'https://tokenexplorer.cash/?tokenId=';
 import VerifiedBadge from './components/VerifiedBadge.vue';
+import { groupTradeHistory, type HistoryEntry } from './lib/tradeHistoryGroups';
 import OrdersSummaryCard from './components/OrdersSummaryCard.vue';
 import { parseSwapLink, toknCapEmbedUrl, toknCapTokenUrl } from './lib/tokncap';
 const LIMIT_ORDERS_STORAGE_KEY = 'purze.limitOrders.v1';
@@ -6934,6 +6935,56 @@ function autoSpotGridCancelledCount(grid: AutoSpotGrid): number {
 function autoSpotGridVisibleHistory(grid: AutoSpotGrid): AutoSpotGridTrade[] {
   const all = autoSpotGridTradeHistory(grid);
   return showCancelledTrades.value ? all : all.filter((trade) => trade.status !== 'cancelled');
+}
+
+// Failed attempts stay in the data. These only decide what the Trade history list draws.
+const HIDE_FAILED_KEY = 'purze_hide_failed_attempts';
+function readHideFailed(): boolean {
+  try { return localStorage.getItem(HIDE_FAILED_KEY) !== 'false'; } catch { return true; }
+}
+const hideFailedAttempts = ref(readHideFailed());
+function toggleHideFailed() {
+  hideFailedAttempts.value = !hideFailedAttempts.value;
+  revealedFailed.value = {};
+  try { localStorage.setItem(HIDE_FAILED_KEY, String(hideFailedAttempts.value)); } catch { /* keeps for this visit */ }
+}
+
+type HistoryFilter = 'all' | 'filled' | 'open' | 'failed';
+const historyFilters = ref<Record<string, HistoryFilter>>({});
+const revealedFailed = ref<Record<string, boolean>>({});
+
+function historyFilter(gridId: string): HistoryFilter {
+  return historyFilters.value[gridId] ?? 'all';
+}
+
+function setHistoryFilter(gridId: string, filter: HistoryFilter) {
+  historyFilters.value = { ...historyFilters.value, [gridId]: filter };
+}
+
+function autoSpotGridFailedCount(grid: AutoSpotGrid): number {
+  return grid.trades.filter((trade) => trade.status === 'failed').length;
+}
+
+function autoSpotGridHistoryEntries(grid: AutoSpotGrid): HistoryEntry[] {
+  const filter = historyFilter(grid.id);
+  const trades = autoSpotGridVisibleHistory(grid).filter((trade) => {
+    if (filter === 'filled') return trade.status === 'completed' || trade.status === 'partial';
+    if (filter === 'open') return trade.status === 'pending';
+    if (filter === 'failed') return trade.status === 'failed';
+    return !hideFailedAttempts.value || trade.status !== 'failed';
+  });
+  const entries = groupTradeHistory(trades);
+  // The "hidden" line was tapped: list the failed groups right under it, at the top.
+  if (filter === 'all' && hideFailedAttempts.value && revealedFailed.value[grid.id]) {
+    return [...groupTradeHistory(grid.trades.filter((trade) => trade.status === 'failed')), ...entries];
+  }
+  return entries;
+}
+
+function failedRangeText(from: number, to: number): string {
+  const start = formatCompactTradeTime(from || undefined);
+  if (start === formatCompactTradeTime(to || undefined)) return start;
+  return `${start} – ${new Date(to).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 function autoSpotGridFinishedTradeCount(grid: AutoSpotGrid): number {
@@ -17232,7 +17283,7 @@ onBeforeUnmount(() => {
 
     <!-- Limit orders -->
     <div v-if="activeOverlayScreen === 'limit-order'" class="sheet-overlay sheet-overlay-high">
-      <div class="sheet sheet-fixed" role="dialog" aria-modal="true" aria-label="Limit orders and Auto Spot Grids">
+      <div class="sheet sheet-fixed trade-sheet" role="dialog" aria-modal="true" aria-label="Limit orders and Auto Spot Grids">
         <div class="sheet-head">
           <div class="sheet-head-main">
             <AssetIcon v-if="limitOrderAsset" size="sm" :uri="limitOrderAsset.iconUri" :alt="`${limitOrderAsset.displayName} icon`" :visible="isAssetIconVisible(limitOrderAsset)" @icon-error="onAssetIconError($event, limitOrderAsset.key, limitOrderAsset.iconUri)" />
@@ -17609,16 +17660,18 @@ onBeforeUnmount(() => {
                   <span class="cex-main"><span class="cex-text">{{ autoSpotGridRangeLabel(grid) }} · {{ grid.gridQuantity }}</span><em class="cex-flag" :class="`status-${grid.status}`">{{ grid.status }}</em></span>
                   <span class="cex-time">{{ formatCompactTradeTime(grid.updatedAt ?? grid.createdAt) }}</span>
                 </button>
-                <div v-else class="limit-order-item-head">
-                  <strong class="limit-order-range" :title="`${grid.lowPriceUsd} – ${grid.highPriceUsd} USD`">{{ autoSpotGridRangeLabel(grid) }}</strong>
-                  <span class="limit-order-head-actions">
+                <div v-else class="grid-head">
+                  <div class="grid-status-row">
                     <span class="limit-order-status" :class="`status-${grid.status}`">{{ autoSpotGridStatusLabel(grid) }}</span>
+                    <strong class="limit-order-range" :title="`${grid.lowPriceUsd} – ${grid.highPriceUsd} USD`">{{ autoSpotGridRangeLabel(grid) }}</strong>
+                  </div>
+                  <div v-if="grid.status === 'active' || grid.status === 'failed' || grid.status === 'interrupted' || grid.status === 'partial'" class="grid-actions">
                     <template v-if="grid.status === 'active' || grid.status === 'failed'">
-                      <button type="button" class="mini-btn" @click="editAutoSpotGridFunds(grid.id, 1)">Add funds</button>
-                      <button type="button" class="mini-btn" @click="editAutoSpotGridFunds(grid.id, -1)">Withdraw unused</button>
+                      <button type="button" class="grid-btn is-primary" @click="editAutoSpotGridFunds(grid.id, 1)"><FontAwesomeIcon :icon="['fas', 'plus']" /> Add funds</button>
+                      <button type="button" class="grid-btn" @click="editAutoSpotGridFunds(grid.id, -1)">Withdraw unused</button>
                     </template>
-                    <button v-if="grid.status === 'active' || grid.status === 'failed' || grid.status === 'interrupted' || grid.status === 'partial'" type="button" class="mini-btn" @click="requestStopAutoSpotGrid(grid)"><FontAwesomeIcon :icon="['fas', 'stop']" /> Stop</button>
-                  </span>
+                    <button type="button" class="grid-btn is-danger" @click="requestStopAutoSpotGrid(grid)"><FontAwesomeIcon :icon="['fas', 'stop']" /> Stop</button>
+                  </div>
                 </div>
                 <template v-if="!isAutoSpotGridCollapsed(grid)">
                 <p class="hint">{{ grid.gridQuantity }} intervals · ${{ grid.investmentUsd }} invested</p>
@@ -17644,40 +17697,71 @@ onBeforeUnmount(() => {
                   </div>
 
                   <div v-if="gridActivityTab(grid.id) === 'history'" class="cex-list">
+                    <div class="history-filters" role="group" aria-label="Filter trade history">
+                      <button type="button" class="history-chip" :aria-pressed="historyFilter(grid.id) === 'all'" @click="setHistoryFilter(grid.id, 'all')">All</button>
+                      <button type="button" class="history-chip" :aria-pressed="historyFilter(grid.id) === 'filled'" @click="setHistoryFilter(grid.id, 'filled')">Filled</button>
+                      <button type="button" class="history-chip" :aria-pressed="historyFilter(grid.id) === 'open'" @click="setHistoryFilter(grid.id, 'open')">Open</button>
+                      <button type="button" class="history-chip" :aria-pressed="historyFilter(grid.id) === 'failed'" @click="setHistoryFilter(grid.id, 'failed')">Failed ({{ autoSpotGridFailedCount(grid) }})</button>
+                      <button type="button" class="history-chip" :aria-pressed="hideFailedAttempts" @click="toggleHideFailed">Hide failed{{ hideFailedAttempts ? ' ✓' : '' }}</button>
+                    </div>
+                    <button v-if="hideFailedAttempts && historyFilter(grid.id) === 'all' && autoSpotGridFailedCount(grid)" type="button" class="history-hidden-line" :aria-expanded="!!revealedFailed[grid.id]" @click="revealedFailed[grid.id] = !revealedFailed[grid.id]">
+                      {{ autoSpotGridFailedCount(grid) }} failed attempt{{ autoSpotGridFailedCount(grid) === 1 ? '' : 's' }} {{ revealedFailed[grid.id] ? 'shown · Tap to hide' : 'hidden · Tap to show' }}
+                    </button>
                     <label v-if="autoSpotGridCancelledCount(grid) > 0" class="cex-toggle">
                       <input v-model="showCancelledTrades" type="checkbox" />
                       <span>Show cancelled ({{ autoSpotGridCancelledCount(grid) }})</span>
                     </label>
-                    <p v-if="!autoSpotGridVisibleHistory(grid).length" class="hint">{{ autoSpotGridTradeHistory(grid).length ? 'No filled trades yet. Turn on "Show cancelled" to see cancelled ones.' : 'No trades yet.' }}</p>
-                    <div v-for="trade in visibleActivityRows(autoSpotGridVisibleHistory(grid), `${grid.id}-history`)" :key="trade.id" class="cex-item">
-                      <button type="button" class="cex-row" :aria-expanded="!!expandedActivityRows[trade.id]" @click="toggleActivityRow(trade.id)">
-                        <span class="cex-side" :class="trade.side">{{ trade.side === 'buy' ? 'Buy' : 'Sell' }}</span>
-                        <span class="cex-main"><span class="cex-text">{{ formatCompactTokenAmount(BigInt(trade.filledTokenAmountRaw ?? trade.amountRaw), grid.decimals) }} {{ grid.symbol || grid.displayName }}</span><em v-if="trade.status !== 'completed'" class="cex-flag" :class="`status-${trade.status}`">{{ trade.status }}</em></span>
-                        <span class="cex-time">{{ formatCompactTradeTime(trade.updatedAt ?? trade.createdAt) }}</span>
-                      </button>
-                      <dl v-if="expandedActivityRows[trade.id]" class="cex-detail">
-                        <dt>Type</dt><dd>{{ autoSpotGridTradeTitle(trade) }}</dd>
-                        <dt>Status</dt><dd>{{ trade.status }}</dd>
-                        <template v-if="trade.bchAmountSats">
-                          <dt>{{ trade.side === 'buy' ? 'Spent' : 'Received' }}</dt><dd>{{ formatBchFromSats(BigInt(trade.bchAmountSats)) }} BCH</dd>
-                        </template>
-                        <template v-if="trade.limitPriceBch">
-                          <dt>Limit price</dt><dd>{{ formatLimitPriceDetail(trade.limitPriceBch) }}</dd>
-                        </template>
-                        <dt>Time</dt><dd>{{ formatAutoSpotGridTradeTime(trade.updatedAt ?? trade.createdAt) }}</dd>
-                        <template v-if="trade.message">
-                          <dt>Note</dt><dd>{{ trade.message }}</dd>
-                        </template>
-                        <template v-if="trade.transactionIds.length">
-                          <dt>Transaction</dt>
-                          <dd>
-                            <a v-for="txid in trade.transactionIds" :key="txid" class="cex-link" :href="explorerTxUrl(explorerId, customExplorer, txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
-                          </dd>
-                        </template>
-                      </dl>
+                    <p v-if="!autoSpotGridHistoryEntries(grid).length" class="hint">{{ historyFilter(grid.id) === 'all' ? 'No trades to show.' : 'No trades match this filter.' }}</p>
+                    <div v-for="entry in visibleActivityRows(autoSpotGridHistoryEntries(grid), `${grid.id}-history`)" :key="entry.id" class="cex-item">
+                      <template v-if="entry.kind === 'failed'">
+                        <button type="button" class="failed-row" :aria-expanded="!!expandedActivityRows[entry.id]" :title="entry.attempts[0].message || 'Retry - no fill'" @click="toggleActivityRow(entry.id)">
+                          <span class="cex-side" :class="entry.attempts[0].side">{{ entry.attempts[0].side === 'buy' ? 'Buy' : 'Sell' }}</span>
+                          <span class="failed-main">
+                            <span class="failed-title">
+                              <span class="cex-text">{{ formatCompactTokenAmount(BigInt(entry.attempts[0].amountRaw), grid.decimals) }} {{ grid.symbol || grid.displayName }}</span>
+                              <em class="cex-flag status-failed">Failed{{ entry.attempts.length > 1 ? ` ×${entry.attempts.length}` : '' }}</em>
+                            </span>
+                            <span class="cex-time">{{ failedRangeText(entry.from, entry.at) }}</span>
+                          </span>
+                          <FontAwesomeIcon :icon="['fas', 'chevron-down']" class="failed-chevron" :class="{ 'is-open': expandedActivityRows[entry.id] }" />
+                        </button>
+                        <ul v-if="expandedActivityRows[entry.id]" class="failed-attempts">
+                          <li v-for="attempt in entry.attempts" :key="attempt.id">
+                            <span>{{ formatAutoSpotGridTradeTime(attempt.updatedAt ?? attempt.createdAt) }}</span>
+                            <span>{{ attempt.message || 'Retry - no fill' }}</span>
+                          </li>
+                        </ul>
+                      </template>
+                      <template v-else v-for="trade in [entry.trade]" :key="trade.id">
+                        <button type="button" class="cex-row" :aria-expanded="!!expandedActivityRows[trade.id]" @click="toggleActivityRow(trade.id)">
+                          <span class="cex-side" :class="trade.side">{{ trade.side === 'buy' ? 'Buy' : 'Sell' }}</span>
+                          <span class="cex-main"><span class="cex-text">{{ formatCompactTokenAmount(BigInt(trade.filledTokenAmountRaw ?? trade.amountRaw), grid.decimals) }} {{ grid.symbol || grid.displayName }}</span><em v-if="trade.status !== 'completed'" class="cex-flag" :class="`status-${trade.status}`">{{ trade.status }}</em></span>
+                          <span class="cex-time">{{ formatCompactTradeTime(trade.updatedAt ?? trade.createdAt) }}</span>
+                        </button>
+                        <dl v-if="expandedActivityRows[trade.id]" class="cex-detail">
+                          <dt>Type</dt><dd>{{ autoSpotGridTradeTitle(trade) }}</dd>
+                          <dt>Status</dt><dd>{{ trade.status }}</dd>
+                          <template v-if="trade.bchAmountSats">
+                            <dt>{{ trade.side === 'buy' ? 'Spent' : 'Received' }}</dt><dd>{{ formatBchFromSats(BigInt(trade.bchAmountSats)) }} BCH</dd>
+                          </template>
+                          <template v-if="trade.limitPriceBch">
+                            <dt>Limit price</dt><dd>{{ formatLimitPriceDetail(trade.limitPriceBch) }}</dd>
+                          </template>
+                          <dt>Time</dt><dd>{{ formatAutoSpotGridTradeTime(trade.updatedAt ?? trade.createdAt) }}</dd>
+                          <template v-if="trade.message">
+                            <dt>Note</dt><dd>{{ trade.message }}</dd>
+                          </template>
+                          <template v-if="trade.transactionIds.length">
+                            <dt>Transaction</dt>
+                            <dd>
+                              <a v-for="txid in trade.transactionIds" :key="txid" class="cex-link" :href="explorerTxUrl(explorerId, customExplorer, txid)" target="_blank" rel="noopener noreferrer">{{ txid.slice(0, 8) }}…{{ txid.slice(-6) }}</a>
+                            </dd>
+                          </template>
+                        </dl>
+                      </template>
                     </div>
-                    <button v-if="autoSpotGridVisibleHistory(grid).length > ACTIVITY_COLLAPSED_ROWS" type="button" class="cex-more" @click="toggleActivityShowAll(`${grid.id}-history`)">
-                      {{ activityShowAll[`${grid.id}-history`] ? 'Show less' : `Show all ${autoSpotGridVisibleHistory(grid).length}` }}
+                    <button v-if="autoSpotGridHistoryEntries(grid).length > ACTIVITY_COLLAPSED_ROWS" type="button" class="cex-more" @click="toggleActivityShowAll(`${grid.id}-history`)">
+                      {{ activityShowAll[`${grid.id}-history`] ? 'Show less' : `Show all ${autoSpotGridHistoryEntries(grid).length}` }}
                     </button>
                   </div>
 
@@ -17814,7 +17898,7 @@ onBeforeUnmount(() => {
     <div v-if="gridStopDialogGrid" class="sheet-overlay sheet-overlay-top" @click.self="closeGridStopDialog">
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Stop Auto Spot Grid">
         <div class="sheet-head">
-          <h2 class="sheet-title">Stop this grid?</h2>
+          <h2 class="sheet-title">Stop {{ gridStopDialogGrid.symbol || gridStopDialogGrid.displayName }} grid?</h2>
           <button type="button" class="sheet-close" aria-label="Close stop grid dialog" @click="closeGridStopDialog">
             <FontAwesomeIcon :icon="['fas', 'xmark']" />
           </button>

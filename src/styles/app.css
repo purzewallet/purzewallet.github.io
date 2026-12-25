@@ -7945,3 +7945,8 @@ a.token-logo-link:active {
 .quick-chips { display: flex; gap: 8px; margin-top: 8px; }
 .quick-chips .mini-btn { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 6px; }
 .grid-advanced > summary small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+
+/* Trading list: wrap instead of cutting off names, wallets and P/L. */
+.orders-token-text, .orders-token-text *, .orders-cell:last-child .orders-l2 {
+  white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+}

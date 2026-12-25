@@ -353,6 +353,8 @@ const USD_FIAT_RATE_API_KEY = 'bec0eef0773f6adde5c947ba';
 const USD_FIAT_RATE_API_URL = `https://v6.exchangerate-api.com/v6/${USD_FIAT_RATE_API_KEY}/latest/USD`;
 const USD_FIAT_RATE_FALLBACK_URL = `https://api.exchangerate.host/latest?base=USD&symbols=${SUPPORTED_FIAT_CURRENCIES.join(',')}`;
 const TOKEN_EXPLORER_BASE_URL = 'https://tokenexplorer.cash/?tokenId=';
+import VerifiedBadge from './components/VerifiedBadge.vue';
+import OrdersSummaryCard from './components/OrdersSummaryCard.vue';
 import { parseSwapLink, toknCapEmbedUrl, toknCapTokenUrl } from './lib/tokncap';
 const LIMIT_ORDERS_STORAGE_KEY = 'purze.limitOrders.v1';
 const AUTO_SPOT_GRIDS_STORAGE_KEY = 'purze.autoSpotGrids.v1';
@@ -5880,7 +5882,9 @@ function ordersOverviewStatusText(item: OrdersOverviewItem): string {
 function ordersOverviewStatusSub(item: OrdersOverviewItem): string {
   if (item.kind === 'order') return new Date(item.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const pnl = autoSpotGridPnlSummary(item.grid);
-  return pnl === null ? '—' : gridPnlSatsText(pnl.totalSats);
+  if (pnl === null) return '—';
+  const percent = gridPnlPercentText(ordersOverviewGridPercent(item.grid));
+  return percent ? `${gridPnlSatsText(pnl.totalSats)} (${percent})` : gridPnlSatsText(pnl.totalSats);
 }
 
 function ordersOverviewStatusTone(item: OrdersOverviewItem): string {
@@ -5889,6 +5893,35 @@ function ordersOverviewStatusTone(item: OrdersOverviewItem): string {
 }
 
 /** Combined P/L of the grids currently listed in the overview. */
+function ordersOverviewGridPercent(grid: Parameters<typeof autoSpotGridPnlSummary>[0]): number | null {
+  const pnl = autoSpotGridPnlSummary(grid);
+  const invested = Number(grid.investmentSats);
+  return pnl === null || !(invested > 0) ? null : (Number(pnl.totalSats) / invested) * 100;
+}
+// Built from the rows on screen, so it follows the wallet and type filters.
+const ordersOverviewSummary = computed(() => {
+  let invested = 0, orders = 0, active = 0, winning = 0, losing = 0;
+  const ranked: { label: string; percent: number }[] = [];
+  for (const item of ordersOverviewItems.value) {
+    if (!ordersOverviewCanResume(item)) active += 1;
+    if (item.kind !== 'grid') { orders += 1; continue; }
+    invested += Number(item.grid.investmentUsd) || 0;
+    const percent = ordersOverviewGridPercent(item.grid);
+    if (percent === null) continue;
+    if (percent > 0) winning += 1;
+    if (percent < 0) losing += 1;
+    ranked.push({ label: ordersOverviewTokenLabel(item), percent });
+  }
+  ranked.sort((a, b) => b.percent - a.percent);
+  const show = (r?: { label: string; percent: number }) => (r ? `${r.label} ${gridPnlPercentText(r.percent)}` : '');
+  return {
+    invested: invested > 0 ? overviewCompactUsd(invested) : '—',
+    openOrders: orders ? String(orders) : '',
+    active, winning, losing,
+    best: show(ranked[0]),
+    worst: show(ranked[ranked.length - 1]),
+  };
+});
 const ordersOverviewGridPnl = computed(() => {
   let totalSats = 0n;
   let investedSats = 0n;
@@ -15305,10 +15338,12 @@ onBeforeUnmount(() => {
         <button type="button" class="btn btn-danger btn-block" @click="stopAllOrdersAndGrids"><FontAwesomeIcon :icon="['fas', 'stop']" /> Stop all{{ ordersOverviewWalletSelected !== 'all' ? ` in ${ordersOverviewWalletSelected}` : '' }} ({{ ordersOverviewStopAll.total }})</button>
       </div>
 
-      <p v-if="ordersOverviewGridPnl" class="orders-pnl-summary">
-        <span>Grid P/L ({{ ordersOverviewGridPnl.count }} grid{{ ordersOverviewGridPnl.count === 1 ? '' : 's' }})</span>
-        <strong :class="gridPnlTone(ordersOverviewGridPnl.totalSats)">{{ gridPnlSatsText(ordersOverviewGridPnl.totalSats) }}<template v-if="gridPnlPercentText(ordersOverviewGridPnl.percent)"> · {{ gridPnlPercentText(ordersOverviewGridPnl.percent) }}</template></strong>
-      </p>
+      <OrdersSummaryCard
+        v-if="ordersOverviewTab === 'running' && ordersOverviewItems.length"
+        v-bind="ordersOverviewSummary"
+        :pnl="ordersOverviewGridPnl ? `${gridPnlSatsText(ordersOverviewGridPnl.totalSats)} ${gridPnlPercentText(ordersOverviewGridPnl.percent)}` : '—'"
+        :tone="ordersOverviewGridPnl ? gridPnlTone(ordersOverviewGridPnl.totalSats) : ''"
+      />
 
       <div v-if="ordersOverviewItems.length" class="orders-table orders-table-4" :class="{ 'has-actions': ordersOverviewTab === 'running' }" role="table" aria-label="Orders and grids">
         <div class="orders-row orders-head" role="row">
@@ -15327,6 +15362,7 @@ onBeforeUnmount(() => {
                 <AssetIcon size="sm" :uri="orderIconUri(ordersOverviewCategory(item))" :alt="`${ordersOverviewTokenLabel(item)} icon`" :visible="isOrderIconVisible(ordersOverviewCategory(item))" @icon-error="onOrderIconError($event, ordersOverviewCategory(item))" />
                 <span class="orders-token-text">
                   <strong class="orders-l1">{{ ordersOverviewTokenLabel(item) }}</strong>
+                  <VerifiedBadge :category="ordersOverviewCategory(item)" />
                   <span class="orders-l2 orders-kind" :class="item.kind === 'order' ? item.order.side : 'grid'">{{ item.kind === 'order' ? (item.order.side === 'buy' ? 'Buy' : 'Sell') : 'Grid' }}</span>
                   <span v-if="ordersOverviewShowWallet" class="orders-l2 orders-wallet" :class="{ 'is-background': ordersOverviewRunsInBackground(item) }" :title="ordersOverviewRunsInBackground(item) ? `Runs in the background with wallet ${ordersOverviewItemWallet(item)}` : `Wallet ${ordersOverviewItemWallet(item)}`"><FontAwesomeIcon :icon="['fas', 'wallet']" /> {{ ordersOverviewItemWallet(item) }}</span>
                 </span>

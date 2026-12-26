@@ -93,7 +93,10 @@ export function formatCompactUsdPrice(value: number | null, decimals: PriceDecim
   if (value === null || !Number.isFinite(value)) return 'Unavailable';
   if (value <= 0) return decimals === 'auto' ? '$0' : `$${formatPriceDecimalText('0', decimals)}`;
   const text = formatPriceDecimalText(numberToPlainDecimal(value), decimals);
-  return text.startsWith('<') ? `<$${text.slice(1)}` : `$${text}`;
+  if (text.startsWith('<')) return `<$${text.slice(1)}`;
+  const [whole, fraction] = text.split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ',');
+  return `$${fraction === undefined ? grouped : `${grouped}.${fraction}`}`;
 }
 
 const SUFFIXES: Array<{ divisor: bigint; suffix: string }> = [

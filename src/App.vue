@@ -5907,13 +5907,14 @@ const ordersOverviewSummary = computed(() => {
   let invested = 0, orders = 0, active = 0, winning = 0, losing = 0;
   const ranked: { label: string; percent: number }[] = [];
   for (const item of ordersOverviewItems.value) {
-    if (!ordersOverviewCanResume(item)) active += 1;
+    const isActive = !ordersOverviewCanResume(item);
+    if (isActive) active += 1;
     if (item.kind !== 'grid') { orders += 1; continue; }
     invested += Number(item.grid.investmentUsd) || 0;
     const percent = ordersOverviewGridPercent(item.grid);
     if (percent === null) continue;
-    if (percent > 0) winning += 1;
-    if (percent < 0) losing += 1;
+    if (isActive && percent > 0) winning += 1;
+    if (isActive && percent < 0) losing += 1;
     ranked.push({ label: ordersOverviewTokenLabel(item), percent });
   }
   ranked.sort((a, b) => b.percent - a.percent);
@@ -5921,7 +5922,7 @@ const ordersOverviewSummary = computed(() => {
   return {
     invested: invested > 0 ? overviewCompactUsd(invested) : '—',
     openOrders: orders ? String(orders) : '',
-    active, winning, losing,
+    active, winning, losing, breakeven: active - winning - losing,
     best: show(ranked[0]),
     worst: show(ranked[ranked.length - 1]),
   };
@@ -15448,7 +15449,7 @@ onBeforeUnmount(() => {
           <span class="orders-cols" role="presentation">
             <span role="columnheader">Token</span>
             <span role="columnheader">Price</span>
-            <span role="columnheader">Invested</span>
+            <span role="columnheader">{{ ordersOverviewItems.some((i) => i.kind === 'order' && i.order.side === 'sell') ? 'Amount' : 'Invested' }}</span>
             <span role="columnheader">Status</span>
           </span>
           <span v-if="ordersOverviewTab === 'running'" class="orders-actions" role="presentation"></span>
@@ -15470,8 +15471,8 @@ onBeforeUnmount(() => {
                 </span>
               </span>
               <span class="orders-cell" role="cell">
-                <span class="orders-l1">{{ ordersOverviewPriceText(item) }}</span>
-                <span class="orders-l2">{{ item.kind === 'grid' ? ordersOverviewPriceSub(item).replace(/^to /, 'Grid ') : ordersOverviewPriceSub(item) }}</span>
+                <span class="orders-l1 orders-price" :class="{ long: ordersOverviewPriceText(item).length > 10, xlong: ordersOverviewPriceText(item).length > 12 }">{{ ordersOverviewPriceText(item) }}</span>
+                <span class="orders-l2 orders-price-sub">{{ item.kind === 'grid' ? ordersOverviewPriceSub(item).replace(/^to /, 'Grid ') : ordersOverviewPriceSub(item) }}</span>
               </span>
               <span class="orders-cell" role="cell">
                 <span class="orders-l1">{{ ordersOverviewInvestedText(item) }}</span>
@@ -17707,6 +17708,7 @@ onBeforeUnmount(() => {
                     <strong class="limit-order-range" :title="`${grid.lowPriceUsd} – ${grid.highPriceUsd} USD`">{{ autoSpotGridRangeLabel(grid) }}</strong>
                   </div>
                   <div v-if="grid.status === 'active' || grid.status === 'failed' || grid.status === 'interrupted' || grid.status === 'partial'" class="grid-actions">
+                    <span v-if="grid.status === 'active'" class="grid-live"><i aria-hidden="true"></i>ACTIVE</span>
                     <template v-if="grid.status === 'active' || grid.status === 'failed'">
                       <button type="button" class="grid-btn is-primary" @click="editAutoSpotGridFunds(grid.id, 1)"><FontAwesomeIcon :icon="['fas', 'plus']" /> Add funds</button>
                       <button type="button" class="grid-btn" @click="editAutoSpotGridFunds(grid.id, -1)">Withdraw unused</button>

@@ -28,9 +28,9 @@ const DECIMALS: Array<{ value: PriceDecimals; label: string }> = [
     </div>
     <div class="price-display-group">
       <span class="price-display-label">Decimals</span>
-      <div class="seg price-display-seg" role="group" aria-label="Price decimal places">
-        <button v-for="option in DECIMALS" :key="String(option.value)" type="button" class="seg-btn" :class="{ active: decimals === option.value }" :aria-pressed="decimals === option.value" @click="$emit('update:decimals', option.value)">{{ option.label }}</button>
-      </div>
+      <select class="price-decimals" aria-label="Price decimal places" :value="String(decimals)" @change="$emit('update:decimals', DECIMALS.find((o) => String(o.value) === ($event.target as HTMLSelectElement).value)!.value)">
+        <option v-for="option in DECIMALS" :key="String(option.value)" :value="String(option.value)">{{ option.label }}</option>
+      </select>
     </div>
   </div>
 </template>

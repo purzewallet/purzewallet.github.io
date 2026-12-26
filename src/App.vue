@@ -6986,19 +6986,36 @@ function autoSpotGridHistoryEntries(grid: AutoSpotGrid): HistoryEntry[] {
 
 provide('notifyCopy', (message: string) => { status.value = message; });
 
-const rejectedLogNote = ref('');
-async function copyRejectedTxLog() {
-  const entries = readRejectedTxLog();
-  if (!entries.length) {
-    rejectedLogNote.value = 'Nothing logged yet. Only rejections from now on are recorded.';
+type FailedAttempt = { message?: string; createdAt: number; updatedAt?: number };
+function groupFailedAttempts(attempts: FailedAttempt[]): { message: string; times: number[] }[] {
+  const groups = new Map<string, number[]>();
+  for (const attempt of attempts) {
+    const message = attempt.message || 'Retry - no fill';
+    const times = groups.get(message) ?? [];
+    times.push(attempt.updatedAt ?? attempt.createdAt);
+    groups.set(message, times);
+  }
+  return Array.from(groups, ([message, times]) => ({ message, times }));
+}
+
+const copiedFailedId = ref('');
+const copyFailedError = ref('');
+let copiedFailedTimer: ReturnType<typeof setTimeout> | undefined;
+async function copyFailedLog(entryId: string, attempts: FailedAttempt[]) {
+  const lines = attempts.map((a) => `${formatAutoSpotGridTradeTime(a.updatedAt ?? a.createdAt)}  ${a.message || 'Retry - no fill'}`);
+  const inputs = readRejectedTxLog();
+  if (inputs.length) lines.push('', 'Rejected inputs (this device):', JSON.stringify(inputs, null, 2));
+  copyFailedError.value = '';
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'));
+  } catch {
+    copyFailedError.value = 'Could not copy. Your browser blocked the clipboard.';
     return;
   }
-  try {
-    await navigator.clipboard.writeText(JSON.stringify(entries, null, 2));
-    rejectedLogNote.value = `Copied ${entries.length} logged rejection${entries.length === 1 ? '' : 's'}.`;
-  } catch {
-    rejectedLogNote.value = 'Could not copy. Your browser blocked the clipboard.';
-  }
+  status.value = 'Input log copied';
+  copiedFailedId.value = entryId;
+  clearTimeout(copiedFailedTimer);
+  copiedFailedTimer = setTimeout(() => { copiedFailedId.value = ''; }, 2000);
 }
 
 function failedRangeText(from: number, to: number): string {
@@ -17749,16 +17766,23 @@ onBeforeUnmount(() => {
                           </span>
                           <FontAwesomeIcon :icon="['fas', 'chevron-down']" class="failed-chevron" :class="{ 'is-open': expandedActivityRows[entry.id] }" />
                         </button>
-                        <ul v-if="expandedActivityRows[entry.id]" class="failed-attempts">
-                          <li v-for="attempt in entry.attempts" :key="attempt.id">
-                            <span>{{ formatAutoSpotGridTradeTime(attempt.updatedAt ?? attempt.createdAt) }}</span>
-                            <span>{{ attempt.message || 'Retry - no fill' }}</span>
-                          </li>
-                          <li>
-                            <button type="button" class="mini-btn" @click="copyRejectedTxLog">Copy input log</button>
-                            <span aria-live="polite">{{ rejectedLogNote }}</span>
-                          </li>
-                        </ul>
+                        <div v-if="expandedActivityRows[entry.id]" class="failed-detail">
+                          <ul class="failed-attempts">
+                            <li v-for="group in groupFailedAttempts(entry.attempts)" :key="group.message">
+                              <span class="failed-message">{{ group.message }}<strong v-if="group.times.length > 1"> ×{{ group.times.length }}</strong></span>
+                              <details v-if="group.times.length > 1">
+                                <summary>Show all {{ group.times.length }} timestamps</summary>
+                                <span v-for="(time, i) in group.times" :key="i" class="failed-stamp">{{ formatAutoSpotGridTradeTime(time) }}</span>
+                              </details>
+                              <span v-else class="failed-stamp">{{ formatAutoSpotGridTradeTime(group.times[0]) }}</span>
+                            </li>
+                          </ul>
+                          <button type="button" class="failed-copy" @click="copyFailedLog(entry.id, entry.attempts)">
+                            <template v-if="copiedFailedId === entry.id">✓ Copied!</template>
+                            <template v-else><span class="failed-copy-icon" aria-hidden="true">📋</span> Copy input log</template>
+                          </button>
+                          <p v-if="copyFailedError" class="hint" role="alert">{{ copyFailedError }}</p>
+                        </div>
                       </template>
                       <template v-else v-for="trade in [entry.trade]" :key="trade.id">
                         <button type="button" class="cex-row" :aria-expanded="!!expandedActivityRows[trade.id]" @click="toggleActivityRow(trade.id)">

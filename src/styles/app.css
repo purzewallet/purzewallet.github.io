@@ -8008,5 +8008,18 @@ a.token-logo-link:active {
 .trade-sheet .cex-flag.status-failed { background: rgba(248, 113, 113, 0.2); color: #f87171; font-size: 10px; }
 .failed-chevron { color: #9ca3af; font-size: 11px; }
 .failed-chevron.is-open { transform: rotate(180deg); }
-.failed-attempts { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0 2px 10px 50px; list-style: none; font-size: 12px; }
-.failed-attempts li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; color: #9ca3af; }
+
+/* Expanded failed group */
+.failed-detail { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #2d2742; }
+.failed-attempts { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 12px; list-style: none; background: #0a0a0f; border: 1px solid #2d2742; border-radius: 12px; }
+.failed-attempts li { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.failed-message { color: #e5e7eb; font-size: 13px; }
+.failed-stamp { display: block; color: #9ca3af; font-size: 12px; }
+.failed-attempts summary { min-height: 32px; line-height: 32px; color: #c084fc; font-size: 12px; cursor: pointer; }
+.failed-copy { width: 100%; min-width: 100%; height: 44px; flex: 0 0 auto; padding: 12px 16px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #a855f7; border-radius: 12px; background: transparent; color: #c084fc; font: inherit; font-size: 14px; font-weight: 700; line-height: 1; white-space: nowrap; cursor: pointer; }
+.failed-copy-icon { font-size: 16px; }
+
+/* Text buttons in this sheet must not inherit the 32px icon-button size. */
+:where(.trade-sheet) .mini-btn { width: auto; min-width: 64px; height: auto; min-height: 32px; flex: 0 0 auto; padding: 0 10px; white-space: nowrap; }
+.trade-sheet .history-filters { flex-wrap: nowrap; overflow-x: auto; }
+.trade-sheet .history-chip { flex-shrink: 0; min-width: 72px; white-space: nowrap; }

@@ -1,6 +1,6 @@
 # Purze Wallet
 
-![Purze repository activity](https://repobeats.axiom.co/api/embed/754cf0503977a706ed6724856cf280b40e59358c.svg "Repobeats analytics image")
+![Purze repository activity](https://repobeats.axiom.co/api/embed/8f036b43c11e396cdefce5b336bf6b58389d673c.svg "Repobeats analytics image")
 
 Purze is a browser-based Bitcoin Cash (BCH) and CashTokens wallet focused on a compact, mobile-friendly interface.
 

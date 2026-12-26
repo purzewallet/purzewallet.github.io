@@ -1,9 +1,10 @@
 /** Pure helpers for the wallet list: search, filters, pins, sorting, saved figures. */
 
-export type WalletListFilter = 'all' | 'cauldron' | 'trading' | 'nfts';
+export type WalletListFilter = 'all' | 'cauldron' | 'trading' | 'nfts' | 'locked';
 export type WalletListSort = 'recent' | 'name' | 'balance' | 'added';
 
 export type WalletListRow = {
+  lockedSats?: bigint;
   name: string;
   /** Position in the stored list (the "Added" order). */
   index: number;
@@ -42,7 +43,7 @@ export function buildWalletList(rows: WalletListRow[], options: {
   const query = options.query.trim().toLocaleLowerCase();
   const rank = (row: WalletListRow) => (row.name === active ? 0 : pinned.has(row.name) ? 1 : 2);
   const compare = (a: WalletListRow, b: WalletListRow) => {
-    let order = rank(a) - rank(b);
+    let order = filter === 'locked' ? Number((b.lockedSats ?? 0n) - (a.lockedSats ?? 0n)) : rank(a) - rank(b);
     if (order) return order;
     if (sort === 'recent') order = b.lastUsed - a.lastUsed;
     else if (sort === 'name') order = a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
@@ -54,7 +55,8 @@ export function buildWalletList(rows: WalletListRow[], options: {
     .filter((row) => filter === 'all'
       || (filter === 'cauldron' && row.inCauldron)
       || (filter === 'trading' && row.trading)
-      || (filter === 'nfts' && row.nfts))
+      || (filter === 'nfts' && row.nfts)
+      || (filter === 'locked' && (row.lockedSats ?? 0n) > 0n))
     .sort(compare);
   // Searching or filtering shows every match; only the plain list tucks empty wallets away.
   if (query || filter !== 'all') return { shown: matching, empty: [] };

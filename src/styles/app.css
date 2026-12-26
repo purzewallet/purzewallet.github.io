@@ -8052,3 +8052,17 @@ a.token-logo-link:active {
 .hide-failed-toggle i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 .hide-failed-toggle[aria-checked='true'] i { background: #a855f7; }
 .hide-failed-toggle[aria-checked='true'] i::after { transform: translateX(16px); }
+
+.funds-line { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+.wallet-item-funds { grid-column: 1 / -1; font-size: 13px; color: var(--text-muted); }
+.fund { white-space: nowrap; }
+.fund::before { content: '●'; margin-right: 4px; font-size: 8px; vertical-align: 2px; }
+.fund.is-free::before { color: #22c55e; }
+.fund.is-locked::before { color: #fb923c; }
+.fund.is-pool::before { color: #a855f7; }
+.wallet-item-main { row-gap: 2px; }
+.funds-bar { display: flex; height: 6px; margin-top: 4px; overflow: hidden; border-radius: 999px; }
+.funds-bar i { flex-basis: 0; }
+.funds-bar .is-free { background: #22c55e; }
+.funds-bar .is-locked { background: #fb923c; }
+.funds-bar .is-pool { background: #a855f7; }

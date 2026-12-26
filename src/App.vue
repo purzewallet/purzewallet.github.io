@@ -13538,6 +13538,7 @@ const WALLET_LIST_FILTERS: Array<{ id: WalletListFilter; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'cauldron', label: 'In Cauldron' },
   { id: 'trading', label: 'Trading' },
+  { id: 'locked', label: '🔒 Locked' },
   { id: 'nfts', label: 'NFTs' },
 ];
 const walletListFilters = computed(() => WALLET_LIST_FILTERS.filter((f) => f.id !== 'cauldron' || showCauldronTab.value));
@@ -13572,6 +13573,26 @@ function moveWalletListState(oldName: string, newName: string | null) {
   walletNfts.value = newName && nfts !== undefined ? { ...otherNfts, [newName]: nfts } : otherNfts;
 }
 
+/** List view of the dashboard's own figures: balance minus lockedFundsForWallet, never below zero. */
+function getWalletAvailableAndLocked(name: string): { total: bigint; available: bigint; locked: bigint } | null {
+  const entry = getWalletBalanceEntry(name);
+  const isActive = name === activeWalletName.value;
+  if (!isActive && !entry.known) return null;
+  const total = isActive ? bchBalance.value : entry.sats;
+  const reserved = lockedFundsForWallet(name).bchSats;
+  const locked = reserved < total ? reserved : total;
+  return { total, available: total - locked, locked };
+}
+
+const walletsCombinedLockedSats = computed(() =>
+  wallets.value.reduce((sum, w) => sum + (getWalletAvailableAndLocked(w.name)?.locked ?? 0n), 0n));
+
+/** Six decimals, cut rather than rounded, so a list card never shows more than can be spent. */
+function walletAvailableText(sats: bigint): string {
+  if (walletFiguresHidden.value) return '••••';
+  return `${formatBchFromSats(sats - (sats % 100n))} ${bchTicker.value}`;
+}
+
 const walletListView = computed(() => {
   const rows = wallets.value.map((wallet, index): WalletListRow & { wallet: ManagedWallet } => {
     const { name } = wallet;
@@ -13588,6 +13609,7 @@ const walletListView = computed(() => {
       totalSats: walletSortMode.value === 'wallet' ? balance.sats : walletSortMode.value === 'cauldron' ? poolSats : balance.sats + poolSats,
       inCauldron: poolSats > 0n,
       trading,
+      lockedSats: getWalletAvailableAndLocked(name)?.locked ?? 0n,
       nfts: walletHasNfts(name),
       empty: isWalletEmpty({
         balanceKnown: Boolean(balance.known) && !balance.error,
@@ -16201,9 +16223,15 @@ onBeforeUnmount(() => {
                 {{ walletBchText(walletsCombinedSats) }}
                 <span v-if="!walletFiguresHidden && walletFiatValue(walletsCombinedSats) !== null" class="total-strip-fiat">~<NumberFlow :value="walletFiatValue(walletsCombinedSats)!" :format="fiatNumberFormat" /></span>
               </span>
-              <span v-if="showCauldronTab && (cauldronAllWalletsSats > 0n || isLoadingWalletCauldron)" class="total-strip-split">
-                <span>Available {{ walletBchText(grandTotalSats) }}</span>
-                <span><FontAwesomeIcon :icon="['fas', 'coins']" /> In Cauldron {{ isLoadingWalletCauldron && cauldronAllWalletsSats === 0n ? 'checking...' : walletBchText(cauldronAllWalletsSats) }}</span>
+              <span class="total-strip-split funds-line">
+                <span class="fund is-free">Available {{ walletBchText(grandTotalSats > walletsCombinedLockedSats ? grandTotalSats - walletsCombinedLockedSats : 0n) }}</span>
+                <span v-if="walletsCombinedLockedSats > 0n" class="fund is-locked">🔒 Locked in trading {{ walletBchText(walletsCombinedLockedSats) }}</span>
+                <span v-if="showCauldronTab && (cauldronAllWalletsSats > 0n || isLoadingWalletCauldron)" class="fund is-pool"><FontAwesomeIcon :icon="['fas', 'coins']" /> In Cauldron {{ isLoadingWalletCauldron && cauldronAllWalletsSats === 0n ? 'checking...' : walletBchText(cauldronAllWalletsSats) }}</span>
+              </span>
+              <span v-if="!walletFiguresHidden" class="funds-bar" aria-hidden="true">
+                <i class="is-free" :style="{ flexGrow: Number(grandTotalSats > walletsCombinedLockedSats ? grandTotalSats - walletsCombinedLockedSats : 0n) }"></i>
+                <i class="is-locked" :style="{ flexGrow: Number(walletsCombinedLockedSats) }"></i>
+                <i class="is-pool" :style="{ flexGrow: showCauldronTab ? Number(cauldronAllWalletsSats) : 0 }"></i>
               </span>
               <span v-if="walletTotalsWarning" class="total-strip-warning" role="status">{{ walletTotalsWarning }}</span>
             </div>
@@ -16249,9 +16277,6 @@ onBeforeUnmount(() => {
                   </span>
                   <span class="wallet-item-meta">
                     <span>{{ isChipnet ? 'Chipnet · ' : '' }}{{ wallet.type === 'hd' ? 'HD' : 'Single' }}</span>
-                    <span v-if="showCauldronTab && getWalletCauldronEntry(wallet.name)?.sats" class="wallet-item-chip is-cauldron" title="In Cauldron pools">
-                      <FontAwesomeIcon :icon="['fas', 'coins']" aria-hidden="true" /> {{ walletBchText(getWalletCauldronEntry(wallet.name)!.sats) }}
-                    </span>
                     <span v-if="walletTradingHints[wallet.name]" class="wallet-item-chip is-trading">
                       <FontAwesomeIcon :icon="['fas', 'bolt']" aria-hidden="true" /> {{ walletTradingHints[wallet.name] }}
                     </span>
@@ -16271,6 +16296,11 @@ onBeforeUnmount(() => {
                     <span class="wallet-item-balance" :class="{ 'is-stale': getWalletBalanceEntry(wallet.name).loading }" :title="walletBchText(getWalletBalanceEntry(wallet.name).sats)">{{ walletBchText(getWalletBalanceEntry(wallet.name).sats) }}</span>
                     <span class="wallet-item-fiat">{{ getWalletBalanceEntry(wallet.name).error ? 'Not updated' : walletFiatText(getWalletBalanceEntry(wallet.name).sats) || '\u00a0' }}</span>
                   </template>
+                </span>
+                <span v-if="getWalletAvailableAndLocked(wallet.name)" class="funds-line wallet-item-funds">
+                  <span class="fund is-free">Available {{ walletAvailableText(getWalletAvailableAndLocked(wallet.name)!.available) }}<template v-if="getWalletAvailableAndLocked(wallet.name)!.locked === 0n"> · All spendable</template></span>
+                  <span v-if="getWalletAvailableAndLocked(wallet.name)!.locked > 0n" class="fund is-locked">🔒 Locked {{ walletFiguresHidden ? '••••' : `${formatCompactTokenAmount(getWalletAvailableAndLocked(wallet.name)!.locked, 8)} ${bchTicker}` }}</span>
+                  <span v-if="showCauldronTab && getWalletCauldronEntry(wallet.name)?.sats" class="fund is-pool">In Cauldron {{ walletBchText(getWalletCauldronEntry(wallet.name)!.sats) }}</span>
                 </span>
               </button>
               <button type="button" class="mini-btn wallet-item-menu" :aria-label="`More options for ${wallet.name}`" title="Wallet options" @click="closeWalletListModal(); openWalletActionSheet(wallet.name)">

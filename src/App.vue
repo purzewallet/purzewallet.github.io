@@ -17708,7 +17708,6 @@ onBeforeUnmount(() => {
                     <strong class="limit-order-range" :title="`${grid.lowPriceUsd} – ${grid.highPriceUsd} USD`">{{ autoSpotGridRangeLabel(grid) }}</strong>
                   </div>
                   <div v-if="grid.status === 'active' || grid.status === 'failed' || grid.status === 'interrupted' || grid.status === 'partial'" class="grid-actions">
-                    <span v-if="grid.status === 'active'" class="grid-live"><i aria-hidden="true"></i>ACTIVE</span>
                     <template v-if="grid.status === 'active' || grid.status === 'failed'">
                       <button type="button" class="grid-btn is-primary" @click="editAutoSpotGridFunds(grid.id, 1)"><FontAwesomeIcon :icon="['fas', 'plus']" /> Add funds</button>
                       <button type="button" class="grid-btn" @click="editAutoSpotGridFunds(grid.id, -1)">Withdraw unused</button>
@@ -17745,8 +17744,10 @@ onBeforeUnmount(() => {
                       <button type="button" class="history-chip" :aria-pressed="historyFilter(grid.id) === 'filled'" @click="setHistoryFilter(grid.id, 'filled')">Filled</button>
                       <button type="button" class="history-chip" :aria-pressed="historyFilter(grid.id) === 'open'" @click="setHistoryFilter(grid.id, 'open')">Open</button>
                       <button type="button" class="history-chip" :aria-pressed="historyFilter(grid.id) === 'failed'" @click="setHistoryFilter(grid.id, 'failed')">Failed ({{ autoSpotGridFailedCount(grid) }})</button>
-                      <button type="button" class="history-chip" :aria-pressed="hideFailedAttempts" @click="toggleHideFailed">Hide failed{{ hideFailedAttempts ? ' ✓' : '' }}</button>
                     </div>
+                    <button type="button" class="hide-failed-toggle" role="switch" :aria-checked="hideFailedAttempts" @click="toggleHideFailed">
+                      <span>👁 Hide failed: {{ hideFailedAttempts ? 'ON' : 'OFF' }}</span><i aria-hidden="true"></i>
+                    </button>
                     <button v-if="hideFailedAttempts && historyFilter(grid.id) === 'all' && autoSpotGridFailedCount(grid)" type="button" class="history-hidden-line" :aria-expanded="!!revealedFailed[grid.id]" @click="revealedFailed[grid.id] = !revealedFailed[grid.id]">
                       {{ autoSpotGridFailedCount(grid) }} failed attempt{{ autoSpotGridFailedCount(grid) === 1 ? '' : 's' }} {{ revealedFailed[grid.id] ? 'shown · Tap to hide' : 'hidden · Tap to show' }}
                     </button>

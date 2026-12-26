@@ -31,13 +31,16 @@ const emit = defineEmits<{
 
 const inputEl = ref<HTMLInputElement | null>(null);
 function focusInput() {
+  if (manualEl.value) manualEl.value.open = true;
   const el = inputEl.value;
   if (!el) return false;
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.focus({ preventScroll: true });
   return true;
 }
-defineExpose({ focusInput });
+const manualEl = ref<HTMLDetailsElement | null>(null);
+function openManual() { if (manualEl.value) manualEl.value.open = true; }
+defineExpose({ focusInput, openManual });
 
 const scanning = ref(false);
 const scanError = ref('');
@@ -116,12 +119,14 @@ onBeforeUnmount(stopScan);
       <template v-if="modelValue === 'wizardconnect' && wizardEnabled">BCH-native and HD-aware. For Cauldron, DeFi and multi-address dApps. Transaction signing only.</template>
       <template v-else>Universal. One address. Message and transaction signing.</template>
     </InfoHint>
+    <slot />
     <p v-if="wizardEnabled && modelValue === 'walletconnect'" class="hint">
       <span class="chip chip-accent">Recommended for Cauldron / DeFi</span>
       <button type="button" class="btn btn-small btn-ghost" @click="emit('update:modelValue', 'wizardconnect')">Use WizardConnect</button>
     </p>
 
-    <template v-if="modelValue === 'wizardconnect' && wizardEnabled">
+    <details v-if="modelValue === 'wizardconnect' && wizardEnabled" ref="manualEl" :open="!!uri || !!error || undefined">
+      <summary>Can't find your dApp? Connect manually ▾</summary>
       <p class="wc-connect-instruction" role="status">
         <FontAwesomeIcon :icon="['fas', 'plug']" />
         <span>{{ cauldronHint ? 'In Cauldron, choose WizardConnect and copy the connection link.' : 'In the dApp, choose WizardConnect and copy its connection link.' }}</span>
@@ -143,7 +148,7 @@ onBeforeUnmount(stopScan);
       <video v-show="scanning" ref="videoEl" class="wiz-scan-video" playsinline muted></video>
       <p v-if="scanError" class="nostr-error" role="alert">{{ scanError }}</p>
       <p v-if="disabled" class="hint">Select an HD wallet before pairing.</p>
-    </template>
+    </details>
   </div>
 </template>
 

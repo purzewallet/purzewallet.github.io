@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getDappByUrl } from '../../data/dapps';
 import { computed, ref } from 'vue';
 import { hostOf } from '../../lib/wizardconnect/uri';
 import type { ActivityEntry, WizardSession } from '../../stores/wizardconnectStore';
@@ -25,7 +26,8 @@ const when = (ts: number) => new Date(ts).toLocaleString();
         </span>
         <span class="session-main">
           <span class="session-name">{{ session.dappName }} <span class="chip chip-accent" title="WizardConnect" aria-label="WizardConnect session">WZ</span></span>
-          <span class="session-host">{{ hostOf(session.dappUrl) || session.uriHost || 'Unknown origin' }} · {{ when(session.connectedAt) }}</span>
+          <span class="session-host">{{ getDappByUrl(session.dappUrl) ? `${getDappByUrl(session.dappUrl)?.name} · ${hostOf(session.dappUrl)}` : hostOf(session.dappUrl) || 'Unknown dApp' }} · {{ when(session.connectedAt) }}</span>
+          <span v-if="!getDappByUrl(session.dappUrl)" class="session-host" style="color: #fb923c">Only approve if you recognize this dApp</span>
           <span v-if="session.domainWarning" class="session-host is-mismatch">{{ session.domainWarning }}</span>
           <span v-if="session.status === 'inactive'" class="session-host">Reconnects when {{ session.walletName }} is active</span>
           <span v-if="session.error" class="session-host is-mismatch">{{ session.error }}</span>

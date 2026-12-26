@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DappBrowser from './components/DappBrowser.vue';
+import type { Dapp } from './types/dapp';
 import { refDebounced, useLocalStorage, watchDebounced } from '@vueuse/core';
 import { fuzzyIncludes } from './lib/fuzzyMatch';
 import { useWindowedList } from './composables/useWindowedList';
@@ -1691,7 +1693,7 @@ function openWalletConnectModal(options?: { focus?: boolean } | Event) {
 // it. Only microtasks (nextTick) run between the tap and focus(), so mobile browsers still count it
 // as part of the user gesture and open the keyboard. Nothing persists in the URL or store, so a
 // refresh never re-triggers it.
-const wizardInputRef = ref<{ focusInput?: () => void } | null>(null);
+const wizardInputRef = ref<{ focusInput?: () => void; openManual?: () => void } | null>(null);
 const wizClipboardFilled = ref(false);
 const dappConnectionCount = computed(() => wcSessionCount.value + wizard.liveSessions.value.length);
 const dappConnectionTitle = computed(() => {
@@ -12995,6 +12997,14 @@ const wizardLive = computed(() => wizard.liveSessions.value.length > 0);
 const wizardReviewVisible = computed(() => wizardReviewOpen.value && wizard.pendingCount.value > 0);
 const wizardWalletIsHd = computed(() => !!activeWallet.value && activeWalletType.value === 'hd');
 
+const wcManualEl = ref<HTMLDetailsElement | null>(null);
+async function onBrowseConnect(dapp: Dapp) {
+  connectProtocol.value = dapp.connectType === 'WizardConnect' ? 'wizardconnect' : 'walletconnect';
+  await nextTick();
+  wizardInputRef.value?.openManual();
+  if (wcManualEl.value) wcManualEl.value.open = true;
+}
+
 function pairWizardConnect() {
   wizPairError.value = '';
   try {
@@ -15725,7 +15735,10 @@ onBeforeUnmount(() => {
           @pair="pairWizardConnect"
           @paste="pasteDappUri('wizardconnect')"
           @help="showWizardHelp = true"
-        />
+        >
+          <p class="wc-approval-note">Connecting does not move funds. Every transaction requires your approval.</p>
+          <DappBrowser :session-urls="[...wcSessionViews.map((s) => s.peerUrl), ...wizard.sessions.value.map((s) => s.dappUrl)]" @connect="onBrowseConnect" />
+        </WizardConnectConnect>
         <p v-if="wizard.enabled.value && connectProtocol === 'wizardconnect' && activeWallet && !wizardWalletIsHd" class="notice notice-warn" role="alert">
           <FontAwesomeIcon :icon="['fas', 'triangle-exclamation']" />
           <span>WizardConnect requires an HD wallet. Use WalletConnect for this wallet, or switch to an HD wallet.</span>
@@ -15736,8 +15749,8 @@ onBeforeUnmount(() => {
         </button>
 
         <template v-if="connectProtocol === 'walletconnect' || !wizard.enabled.value">
-        <div class="wc-pair wc-pair-walletconnect">
-          <h3 class="wc-section-title">Pair with WalletConnect</h3>
+        <details ref="wcManualEl" class="wc-pair wc-pair-walletconnect" :open="!!wcUri || undefined">
+          <summary>Can't find your dApp? Connect manually ▾</summary>
           <p class="wc-connect-instruction">
             <FontAwesomeIcon :icon="['fas', 'plug']" aria-hidden="true" />
             <span>{{ cauldronConnectPrompt && !wizard.enabled.value ? 'In Cauldron, choose WalletConnect, copy the URI, then paste it here.' : 'Open the dApp, choose WalletConnect, and paste its connection URI here.' }}</span>
@@ -15750,7 +15763,7 @@ onBeforeUnmount(() => {
           </div>
           <p v-if="!activeWallet" class="hint">Select a wallet before pairing.</p>
           <p v-else class="wc-approval-note"><FontAwesomeIcon :icon="['fas', 'shield-halved']" aria-hidden="true" /> Connecting does not move funds. Every transaction requires your approval.</p>
-        </div>
+        </details>
 
         </template>
 

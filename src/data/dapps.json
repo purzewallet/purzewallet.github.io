@@ -1,0 +1,187 @@
+[
+  {
+    "id": "cauldron",
+    "name": "Cauldron DEX",
+    "tagline": "No.1 DEX on BCH",
+    "description": "AMM · Swap BCH <> CashTokens · Create micro-pools · Earn 0.3% fees",
+    "category": "DEX",
+    "url": "https://app.cauldron.quest/",
+    "deepLink": "https://app.cauldron.quest",
+    "connectUrl": "https://app.cauldron.quest",
+    "connectType": "WalletConnect",
+    "logoEmoji": "🧪",
+    "logoUrl": "",
+    "featured": true,
+    "featuredOrder": 1,
+    "domains": [
+      "app.cauldron.quest",
+      "cauldron.quest"
+    ]
+  },
+  {
+    "id": "guanaco",
+    "name": "Guanaco",
+    "tagline": "Native L1 DEX",
+    "description": "Swap BCH + CashTokens via on-chain pools · No wrapped tokens",
+    "category": "DEX",
+    "url": "https://www.guanaco.fi/",
+    "deepLink": "https://www.guanaco.fi/swap",
+    "connectUrl": "https://www.guanaco.fi/swap",
+    "connectType": "WalletConnect",
+    "logoEmoji": "🦙",
+    "logoUrl": "",
+    "featured": true,
+    "featuredOrder": 2,
+    "domains": [
+      "guanaco.fi",
+      "www.guanaco.fi"
+    ]
+  },
+  {
+    "id": "fundcash",
+    "name": "FundCash",
+    "tagline": "Decentralized Kickstarter on BCH",
+    "description": "Create campaign · Pledges revocable / refundable via CashTokens receipts · Claim if goal met",
+    "category": "Crowdfunding",
+    "url": "https://app.fundcash.cash/",
+    "deepLink": "https://app.fundcash.cash/",
+    "connectUrl": "https://app.fundcash.cash/",
+    "connectType": "WalletConnect",
+    "logoEmoji": "💰",
+    "logoUrl": "",
+    "featured": true,
+    "featuredOrder": 3,
+    "domains": [
+      "app.fundcash.cash",
+      "fundcash.cash",
+      "fundme.cash"
+    ]
+  },
+  {
+    "id": "kepler",
+    "name": "Kepler-22b",
+    "tagline": "Space colony game on CashTokens",
+    "description": "Buy in-game resources with BCH in 1 tx via GuanacoFi · KECO Index basket backed by 7 resources",
+    "category": "Gaming",
+    "url": "https://kepler22b.xyz/",
+    "deepLink": "https://kepler22b.xyz/",
+    "connectUrl": "https://kepler22b.xyz/",
+    "connectType": "WizardConnect",
+    "logoEmoji": "🪐",
+    "logoUrl": "",
+    "featured": true,
+    "featuredOrder": 4,
+    "domains": [
+      "kepler22b.xyz",
+      "www.kepler22b.xyz"
+    ]
+  },
+  {
+    "id": "tapswap",
+    "name": "TapSwap",
+    "tagline": "DEX + NFT marketplace",
+    "description": "Trade FTs + NFTs for CashTokens",
+    "category": "DEX",
+    "url": "https://tapswap.cash/",
+    "deepLink": "https://tapswap.cash/swap",
+    "connectUrl": "https://tapswap.cash/swap",
+    "connectType": "WalletConnect",
+    "logoEmoji": "🔄",
+    "logoUrl": "",
+    "featured": false,
+    "featuredOrder": 0,
+    "domains": [
+      "tapswap.cash"
+    ]
+  },
+  {
+    "id": "bchpump",
+    "name": "BCH PUMP",
+    "tagline": "Token launchpad",
+    "description": "pump.fun port for BCH · Launch + trade new meme coins",
+    "category": "DEX",
+    "url": "https://bchpump.com/",
+    "deepLink": "https://bchpump.com/",
+    "connectUrl": "https://bchpump.com/",
+    "connectType": "WalletConnect",
+    "logoEmoji": "🚀",
+    "logoUrl": "",
+    "featured": false,
+    "featuredOrder": 0,
+    "domains": [
+      "bchpump.com"
+    ]
+  },
+  {
+    "id": "moria",
+    "name": "Moria Money / MUSD",
+    "tagline": "Borrow against BCH",
+    "description": "Oracle-based borrowing · MUSD USD stablecoin · Proof-of-reserves",
+    "category": "DeFi",
+    "url": "https://moria.money/",
+    "deepLink": "https://moria.money/app",
+    "connectUrl": "https://moria.money/app",
+    "connectType": "WizardConnect",
+    "logoEmoji": "🏦",
+    "logoUrl": "",
+    "featured": false,
+    "featuredOrder": 0,
+    "domains": [
+      "moria.money"
+    ]
+  },
+  {
+    "id": "wrapped",
+    "name": "Wrapped.Cash",
+    "tagline": "Wrap BCH for contracts",
+    "description": "Wrap BCH into CashToken so it works in smart contracts",
+    "category": "dApps",
+    "url": "https://wrapped.cash/",
+    "deepLink": "https://wrapped.cash/",
+    "connectUrl": "https://wrapped.cash/",
+    "connectType": "WizardConnect",
+    "logoEmoji": "🎁",
+    "logoUrl": "",
+    "featured": false,
+    "featuredOrder": 0,
+    "domains": [
+      "wrapped.cash"
+    ]
+  },
+  {
+    "id": "cashtokens-studio",
+    "name": "CashTokens Studio",
+    "tagline": "Mint FTs + NFTs",
+    "description": "Create CashTokens easily, no code",
+    "category": "CashTokens",
+    "url": "https://cashtokens.studio/",
+    "deepLink": "https://cashtokens.studio/",
+    "connectUrl": "https://cashtokens.studio/",
+    "connectType": "WizardConnect",
+    "logoEmoji": "🎨",
+    "logoUrl": "",
+    "featured": false,
+    "featuredOrder": 0,
+    "domains": [
+      "cashtokens.studio"
+    ]
+  },
+  {
+    "id": "dropship",
+    "name": "DropShip",
+    "tagline": "Airdrop BCH + FTs",
+    "description": "Airdrop to any FT / NFT holder list",
+    "category": "dApps",
+    "url": "https://dropship.cash/",
+    "deepLink": "https://dropship.cash/",
+    "connectUrl": "https://dropship.cash/",
+    "connectType": "WizardConnect",
+    "logoEmoji": "📦",
+    "logoUrl": "",
+    "featured": false,
+    "featuredOrder": 0,
+    "domains": [
+      "dropship.cash"
+    ]
+  }
+]

@@ -3,6 +3,8 @@
 //
 // Everything here is display-only. Nothing in this file creates or signs a transaction.
 
+import { ref } from 'vue';
+
 export type NftCapability = 'none' | 'mutable' | 'minting';
 
 export interface NftHolding {
@@ -170,11 +172,61 @@ export function satsToBchText(sats: bigint): string {
 }
 
 export const IPFS_GATEWAYS = [
-  'https://dweb.link/ipfs/',
+  'https://ipfs.filebase.io/ipfs/',
   'https://ipfs.io/ipfs/',
-  'https://cloudflare-ipfs.com/ipfs/',
+  'https://w3s.link/ipfs/',
+  'https://dweb.link/ipfs/',
   'https://gateway.pinata.cloud/ipfs/',
 ];
+
+export const DEFAULT_IPFS_GATEWAY = IPFS_GATEWAYS[0];
+export const preferredIpfsGateway = ref(DEFAULT_IPFS_GATEWAY);
+
+export function normalizeIpfsGateway(value: string): string | undefined {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return undefined;
+    if (url.pathname.replace(/\/+$/, '').toLowerCase() !== '/ipfs') return undefined;
+    return `${url.origin}/ipfs/`;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isIpfsGateway(value: string): boolean {
+  return normalizeIpfsGateway(value) !== undefined;
+}
+
+export function setPreferredIpfsGateway(value: string): boolean {
+  const normalized = normalizeIpfsGateway(value);
+  if (!normalized) return false;
+  preferredIpfsGateway.value = normalized;
+  return true;
+}
+
+export function getIpfsGateways(): string[] {
+  const preferred = normalizeIpfsGateway(preferredIpfsGateway.value) ?? DEFAULT_IPFS_GATEWAY;
+  return [
+    preferred,
+    ...IPFS_GATEWAYS.filter((gateway) => gateway !== preferred),
+  ];
+}
+
+export function resolveIpfsImageUri(value: string, gateway = preferredIpfsGateway.value): string | undefined {
+  const trimmed = value.trim();
+  let path: string | undefined;
+  if (/^ipfs:\/\//i.test(trimmed)) path = trimmed.slice('ipfs://'.length);
+  else if (trimmed.startsWith('/ipfs/')) path = trimmed.slice('/ipfs/'.length);
+  else if (/^https:\/\//i.test(trimmed)) {
+    const marker = trimmed.indexOf('/ipfs/');
+    if (marker >= 0) path = trimmed.slice(marker + '/ipfs/'.length);
+  }
+  if (path !== undefined) {
+    if (!/^[a-z0-9]/i.test(path)) return undefined;
+    return `${normalizeIpfsGateway(gateway) ?? DEFAULT_IPFS_GATEWAY}${path}`;
+  }
+  return /^https:\/\//i.test(trimmed) ? trimmed : undefined;
+}
 
 const DATA_IMAGE = /^data:image\/(png|jpe?g|gif|webp|svg\+xml|avif);base64,[a-z0-9+/=]+$/i;
 
@@ -201,12 +253,16 @@ export function imageUriCandidates(...uris: Array<string | undefined | null>): s
       add(value);
       continue;
     }
-    if (!/^https:\/\//i.test(value)) continue;
-    add(value);
-    const marker = value.indexOf('/ipfs/');
+    const resolved = resolveIpfsImageUri(value);
+    if (!resolved) continue;
+    const marker = resolved.indexOf('/ipfs/');
     if (marker >= 0) {
-      const path = value.slice(marker + '/ipfs/'.length);
-      if (/^[a-z0-9]/i.test(path)) for (const gateway of IPFS_GATEWAYS) add(`${gateway}${path}`);
+      const path = resolved.slice(marker + '/ipfs/'.length);
+      if (/^[a-z0-9]/i.test(path)) {
+        for (const gateway of getIpfsGateways()) add(`${gateway}${path}`);
+      }
+    } else {
+      add(resolved);
     }
   }
   return out;

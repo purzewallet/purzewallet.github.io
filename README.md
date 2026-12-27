@@ -65,6 +65,7 @@ DeFi tools are intended for Mainnet. The Cauldron tab and the order, grid, and A
 - Configurable notifications
 - Token receive alerts resolve metadata before displaying symbols/names and decimal-adjusted amounts; unregistered tokens use a shortened category ID
 - Live BCH price with a choice of fiat currency, and a fund allocation chart
+- Preferred IPFS gateway selection in Advanced settings, including a custom HTTPS gateway, with automatic fallback through the supported public gateways
 
 ## Technology
 
@@ -124,8 +125,9 @@ npm run preview
 | `npm run test:limit-orders` | Run limit-order self-tests |
 | `npm run test:auto-grid` | Run auto-grid self-tests |
 | `npm run test:autopilot-resume` | Run resume-hold self-tests |
+| `npm run test:ipfs-gateway` | Test preferred IPFS gateway and fallback ordering |
 
-`package.json` also defines other `test:*` scripts. Their test files are not included in this repository, so those commands will fail.
+Additional `test:*` scripts cover wallet, notification, swap, NFT, Cauldron, WizardConnect, and other modules. Run the scripts relevant to the area you changed.
 
 ## External services
 
@@ -163,7 +165,9 @@ The app connects directly to third-party services, including:
 
 `npm run build` writes a static site to `dist/`, which can be hosted on any static web host.
 
-When the `GITHUB_REPOSITORY` environment variable is set (as in GitHub Actions) and the repository name does not end in `.github.io`, Vite sets the base path to `/<repository>/`. This repository does not include a deployment workflow.
+When the `GITHUB_REPOSITORY` environment variable is set (as in GitHub Actions) and the repository name does not end in `.github.io`, Vite sets the base path to `/<repository>/`.
+
+The GitHub Actions workflow in `.github/workflows/deploy.yml` type-checks and builds the site before deploying it to GitHub Pages.
 
 The web manifest and service worker registration use root paths, so installing the app may not work correctly from a sub-path.
 

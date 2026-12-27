@@ -17,6 +17,7 @@ export const GUANACO_API_BASE = 'https://api.guanaco.fi/v1';
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 5;
 const CACHE_MS = 60_000;
+const FAILURE_COOLDOWN_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 8_000;
 /** Spot prices further apart than this factor are treated as a data problem, not a real gap. */
 const IMPLAUSIBLE_RATIO = 10n;
@@ -253,15 +254,18 @@ export function bestGuanacoQuote(
   return best;
 }
 
-type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
+type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; status?: number; json: () => Promise<unknown> }>;
 
 let cache: { at: number; pools: GuanacoPool[] } | null = null;
 let inflight: Promise<GuanacoPool[]> | null = null;
+let recentFailure: { until: number; error: Error } | null = null;
 
-/** All live Guanaco pools that pass verification, cached for a minute. Rejects on network or server errors. */
+/** All live Guanaco pools that pass verification, cached for a minute. Failed requests cool down briefly. */
 export function fetchGuanacoPools(fetchImpl: FetchLike = fetch as unknown as FetchLike, now: () => number = Date.now): Promise<GuanacoPool[]> {
   if (cache && now() - cache.at < CACHE_MS) return Promise.resolve(cache.pools);
   if (inflight) return inflight;
+  if (recentFailure && now() < recentFailure.until) return Promise.reject(recentFailure.error);
+  recentFailure = null;
   inflight = (async () => {
     try {
       const pools: GuanacoPool[] = [];
@@ -270,7 +274,7 @@ export function fetchGuanacoPools(fetchImpl: FetchLike = fetch as unknown as Fet
         const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
         try {
           const response = await fetchImpl(`${GUANACO_API_BASE}/pools?protocol=guanaco&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`, { signal: controller.signal });
-          if (!response.ok) throw new Error('Guanaco pools request failed');
+          if (!response.ok) throw new Error(`Guanaco pools request failed${response.status ? ` (HTTP ${response.status})` : ''}`);
           const payload = await response.json();
           pools.push(...parseGuanacoPools(payload));
           if (poolList(payload).length < PAGE_SIZE) break;
@@ -280,7 +284,12 @@ export function fetchGuanacoPools(fetchImpl: FetchLike = fetch as unknown as Fet
       }
       const verified = await verifyGuanacoPools(pools);
       cache = { at: now(), pools: verified };
+      recentFailure = null;
       return verified;
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error('Guanaco pool request failed');
+      recentFailure = { until: now() + FAILURE_COOLDOWN_MS, error: failure };
+      throw failure;
     } finally {
       inflight = null;
     }
@@ -292,4 +301,5 @@ export function fetchGuanacoPools(fetchImpl: FetchLike = fetch as unknown as Fet
 export function resetGuanacoCache(): void {
   cache = null;
   inflight = null;
+  recentFailure = null;
 }

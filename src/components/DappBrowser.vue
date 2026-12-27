@@ -29,6 +29,9 @@ async function copy(url: string) {
   try { await navigator.clipboard.writeText(url); copied.value = true; } catch { copied.value = false; }
 }
 const reload = () => window.location.reload();
+function createCampaignUrl(deepLink: string) {
+  return new URL('create', deepLink).href;
+}
 </script>
 
 <template>
@@ -69,7 +72,7 @@ const reload = () => window.location.reload();
           <p>{{ info.description }}</p>
           <small class="tag">{{ info.category }}</small><span class="muted url">{{ info.url }}</span>
           <button type="button" class="pill" @click="open(info.deepLink)">{{ info.category === 'Crowdfunding' ? 'Browse Campaigns' : 'Open dApp ↗' }}</button>
-          <button v-if="info.category === 'Crowdfunding'" type="button" class="pill" @click="open(new URL('create', info.deepLink).href)">Create Campaign</button>
+          <button v-if="info.category === 'Crowdfunding'" type="button" class="pill" @click="open(createCampaignUrl(info.deepLink))">Create Campaign</button>
           <button type="button" class="go" @click="connect(info)">{{ connected.has(info.id) ? 'Connected ✓' : 'Connect' }}</button>
           <button type="button" class="pill" @click="copy(info.deepLink)">{{ copied ? 'Copied ✓' : 'Copy Link' }}</button>
           <button type="button" class="pill" @click="info = null">Close</button>

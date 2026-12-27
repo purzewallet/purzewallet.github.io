@@ -169,8 +169,7 @@ export async function fetchCauldronPools(
           tokenId: utxo.token!.category,
           tokenAmount: BigInt(utxo.token!.amount),
         }));
-    } catch (error) {
-      console.error(`Failed to fetch Cauldron pools for ${ownerPkh}:`, error);
+    } catch {
       failedOwners.push(ownerPkh);
       return [];
     }

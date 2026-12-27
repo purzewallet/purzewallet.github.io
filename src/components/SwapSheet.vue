@@ -111,29 +111,57 @@ type GuanacoLib = typeof import('../lib/defi/guanaco');
 const guanacoLib = shallowRef<GuanacoLib | null>(null);
 const guanacoOnlyLib = shallowRef<typeof import('../lib/defi/guanacoOnlyQuote') | null>(null);
 const guanacoPools = shallowRef<Awaited<ReturnType<GuanacoLib['fetchGuanacoPools']>> | null>(null);
+const guanacoLoadState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
+const guanacoLoadError = ref('');
+let guanacoLoadRequest: Promise<void> | null = null;
+let guanacoRetryAfter = 0;
 
-async function ensureGuanaco() {
-  if (!props.guanacoEnabled) return;
-  try {
-    const lib = await import('../lib/defi/guanaco');
-    const pools = await lib.fetchGuanacoPools();
-    const onlyLib = await import('../lib/defi/guanacoOnlyQuote');
-    if (unmounted) return;
-    guanacoOnlyLib.value = onlyLib;
-    guanacoLib.value = lib;
-    guanacoPools.value = pools;
-  } catch {
-    guanacoPools.value = null;
-  }
+async function ensureGuanaco(force = false): Promise<void> {
+  if (!props.guanacoEnabled || unmounted) return;
+  if (guanacoLoadRequest) return guanacoLoadRequest;
+  if (!force && guanacoLoadState.value === 'ready' && guanacoPools.value) return;
+  if (!force && guanacoLoadState.value === 'error' && Date.now() < guanacoRetryAfter) return;
+
+  guanacoLoadState.value = 'loading';
+  guanacoLoadError.value = '';
+  let request!: Promise<void>;
+  request = (async () => {
+    try {
+      const lib = await import('../lib/defi/guanaco');
+      if (force) lib.resetGuanacoCache();
+      const pools = await lib.fetchGuanacoPools();
+      const onlyLib = await import('../lib/defi/guanacoOnlyQuote');
+      if (unmounted) return;
+      guanacoOnlyLib.value = onlyLib;
+      guanacoLib.value = lib;
+      guanacoPools.value = pools;
+      guanacoLoadState.value = 'ready';
+      guanacoRetryAfter = 0;
+    } catch {
+      if (unmounted) return;
+      guanacoPools.value = null;
+      guanacoLoadState.value = 'error';
+      guanacoLoadError.value = 'Guanaco data is temporarily unavailable. Cauldron rates and swaps are unaffected.';
+      guanacoRetryAfter = Date.now() + 30_000;
+    } finally {
+      if (guanacoLoadRequest === request) guanacoLoadRequest = null;
+    }
+  })();
+  guanacoLoadRequest = request;
+  return request;
 }
 
 watch(
-  () => token.value?.category,
-  (category) => {
-    if (category) void ensureGuanaco();
+  () => [props.guanacoEnabled, token.value?.category] as const,
+  ([enabled, category]) => {
+    if (enabled && category) void ensureGuanaco();
   },
   { immediate: true },
 );
+
+function retryGuanaco() {
+  void ensureGuanaco(true);
+}
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
 let feed: CauldronPoolFeed | null = null;
@@ -231,7 +259,9 @@ const blocker = computed(() => {
   if (typedParse.value.error) return typedParse.value.error;
   if (typedParse.value.raw === null) return 'Enter an amount';
   if (!snapshot.value) return isLoadingPools.value ? 'Loading live rates…' : 'Rates unavailable';
-  if (guanacoOnly.value && !guanacoOnlyLib.value) return 'Loading Guanaco rates…';
+  if (guanacoOnly.value && !guanacoOnlyLib.value) {
+    return guanacoLoadState.value === 'error' ? 'Guanaco data unavailable' : 'Loading Guanaco rates…';
+  }
   if (quoteResult.value?.kind === 'unavailable') return quoteResult.value.message;
   const q = quote.value;
   if (!q) return 'Getting quote…';
@@ -770,6 +800,7 @@ watch(
 
 // Price (sats per smallest unit) and BCH locked for picker rows. The list itself can lack both.
 const pickerPrices = shallowRef<Map<string, number>>(new Map());
+const pickerPriceStates = shallowRef<Map<string, 'loading' | 'unavailable'>>(new Map());
 const pickerLocked = shallowRef<Map<string, number>>(new Map());
 
 const PICKER_PAGE_SIZE = 50;
@@ -797,22 +828,29 @@ async function enrichPickerResults(page: CauldronListedToken[], requestId: numbe
 
   const prices = forEachWithLimit(page, 4, async (item) => {
     if (stale()) return;
+    pickerPriceStates.value = new Map(pickerPriceStates.value).set(item.category, 'loading');
     try {
-      const market = () => fetchCauldronTokenMarket(props.indexerUrl, item.category, Date.now() / 1000, signal);
-      let { priceSats } = await market();
-      if (priceSats === null && !stale()) {
-        // One retry: a busy indexer can refuse a request in a long run of them.
-        await new Promise((resolve) => setTimeout(resolve, 1_500));
-        ({ priceSats } = await market());
+      const { priceSats } = await fetchCauldronTokenMarket(props.indexerUrl, item.category, Date.now() / 1000, signal);
+      if (stale()) return;
+      if (priceSats === null) {
+        pickerPriceStates.value = new Map(pickerPriceStates.value).set(item.category, 'unavailable');
+      } else {
+        pickerPrices.value = new Map(pickerPrices.value).set(item.category, priceSats);
+        const next = new Map(pickerPriceStates.value);
+        next.delete(item.category);
+        pickerPriceStates.value = next;
       }
-      if (priceSats !== null && !stale()) pickerPrices.value = new Map(pickerPrices.value).set(item.category, priceSats);
-      if (item.tvlSats === undefined && !stale()) {
+    } catch {
+      if (!stale()) pickerPriceStates.value = new Map(pickerPriceStates.value).set(item.category, 'unavailable');
+    }
+    if (item.tvlSats === undefined && !stale()) {
+      try {
         const response = await fetch(`${props.indexerUrl}/valuelocked/${item.category}`, { signal });
         const sats = response.ok ? Number(((await response.json()) as { satoshis?: unknown }).satoshis) : NaN;
         if (Number.isFinite(sats) && !stale()) pickerLocked.value = new Map(pickerLocked.value).set(item.category, sats);
+      } catch {
+        // TVL is optional; the token row remains usable without it.
       }
-    } catch {
-      // This row shows without it.
     }
   });
 
@@ -849,6 +887,9 @@ async function loadMorePickerResults() {
 
 /** BCH per whole token. Blank until the decimals are known, so a price is never off by powers of ten. */
 function pickerPriceText(item: CauldronListedToken): string {
+  const state = pickerPriceStates.value.get(item.category);
+  if (state === 'loading') return 'Loading price…';
+  if (state === 'unavailable') return 'Price unavailable';
   const sats = pickerPrices.value.get(item.category);
   if (sats === undefined || item.decimals === undefined) return '';
   const bch = (sats * 10 ** item.decimals) / 1e8;
@@ -872,6 +913,7 @@ async function loadPickerResults() {
   isLoadingPicker.value = true;
   pickerHasMore.value = false;
   pickerError.value = '';
+  pickerPriceStates.value = new Map();
   try {
     const results = await fetchCauldronTokens(props.indexerUrl, {
       query: pickerQuery.value,
@@ -1150,8 +1192,14 @@ onBeforeUnmount(() => {
             {{ isLoadingMore ? 'Loading…' : 'Load more tokens' }}
           </button>
 
+          <h3 v-if="props.guanacoEnabled" class="section-heading">On Guanaco</h3>
+          <p v-if="props.guanacoEnabled && guanacoLoadState === 'loading'" class="hint" role="status">Loading Guanaco pools…</p>
+          <p v-else-if="props.guanacoEnabled && guanacoLoadState === 'error'" class="hint swap-warn" role="alert">
+            {{ guanacoLoadError }}
+            <button type="button" class="link-btn" @click="retryGuanaco">Retry</button>
+          </p>
+          <p v-else-if="props.guanacoEnabled && guanacoLoadState === 'ready' && guanacoPickerRows.length === 0" class="hint">No verified Guanaco pools found.</p>
           <template v-if="guanacoPickerRows.length">
-            <h3 class="section-heading">On Guanaco</h3>
             <ul class="manage-list">
               <li v-for="row in guanacoPickerRows" :key="`swap-guanaco-${row.listed.category}`" class="manage-row">
                 <button type="button" class="manage-row-main" :disabled="!!pickerPreparing" @click="pickMarketToken(row.listed)">
@@ -1314,6 +1362,11 @@ onBeforeUnmount(() => {
           <p v-if="poolError" class="hint swap-warn" role="alert">
             {{ poolError }}
             <button type="button" class="link-btn" @click="retryPools">Retry</button>
+          </p>
+          <p v-if="props.guanacoEnabled && guanacoLoadState === 'loading'" class="hint" role="status">Loading optional Guanaco pool data…</p>
+          <p v-else-if="props.guanacoEnabled && guanacoLoadState === 'error'" class="hint swap-warn" role="alert">
+            {{ guanacoLoadError }}
+            <button type="button" class="link-btn" @click="retryGuanaco">Retry Guanaco</button>
           </p>
           <p v-if="swapNotice" class="hint" role="status">{{ swapNotice }}</p>
           <p v-if="swapError" class="hint swap-warn" role="alert">{{ swapError }}</p>

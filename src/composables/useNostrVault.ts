@@ -25,7 +25,7 @@ import {
   type VaultWalletRecord,
 } from '../lib/vaultCrypto';
 import { readLocalWalletRecords, writeWalletRecord, type LocalWalletMeta } from '../lib/walletVaultStorage';
-import { partitionIncomingWallets, readExistingFingerprints, truncateAddress } from '../lib/duplicateWallet';
+import { truncateAddress } from '../lib/walletIdentity';
 
 export type NostrFlow = 'backup' | 'restore';
 export type NostrStep =
@@ -396,6 +396,7 @@ export function useNostrVault(deps: Deps) {
     let rollbackRecords: VaultWalletRecord[] = [];
     let committed = false;
     try {
+      const { partitionIncomingWallets, readExistingFingerprints } = await import('../lib/duplicateWallet');
       const toWrite: { record: VaultWalletRecord; name: string }[] = [];
       const skippedDuplicates: string[] = [];
       const pathWarnings: string[] = [];

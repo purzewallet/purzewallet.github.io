@@ -5,6 +5,9 @@ tests/*
 !tests/autoSpotGrid.selftest.ts
 !tests/limitOrders.selftest.ts
 !tests/autopilotResume.selftest.ts
+!tests/nft.selftest.ts
+!tests/guanacoFetch.selftest.ts
+!tests/electrumServers.selftest.ts
 package-lock.json
 __MACOSX
 .DS_Store

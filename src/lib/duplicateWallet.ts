@@ -2,7 +2,6 @@
 // The decision logic itself is in walletIdentity.ts (pure, unit-testable).
 
 import { base58AddressToLockingBytecode, binToHex, cashAddressToLockingBytecode } from '@bitauth/libauth';
-import { HDWallet, Wallet } from 'mainnet-js';
 import type { VaultWalletRecord } from './vaultCrypto';
 import {
   DEFAULT_DERIVATION_PATH,
@@ -85,6 +84,7 @@ export async function getAddressFromSeed(mnemonic: string, path: string = DEFAUL
   if (!phrase) throw new Error('Seed phrase is required');
   const split = splitPath(path);
   if (!split) throw new Error('Invalid derivation path');
+  const { Wallet } = await import('mainnet-js');
   const wallet = await Wallet.fromId(`seed:mainnet:${phrase}:${split.fullPath}`);
   try {
     return wallet.getDepositAddress();
@@ -97,6 +97,7 @@ export async function getAddressFromSeed(mnemonic: string, path: string = DEFAUL
 export async function getAddressFromWif(rawWif: string): Promise<string> {
   const key = normalizePrivateKey(rawWif);
   if (key.kind !== 'wif') throw new Error('Raw hex private keys are not supported here. Use the WIF format.');
+  const { Wallet } = await import('mainnet-js');
   const wallet = await Wallet.fromId(`wif:mainnet:${key.value}`);
   try {
     return wallet.getDepositAddress();
@@ -133,6 +134,7 @@ export async function buildWalletIndex(records: readonly WalletRecordLike[]): Pr
 export async function readExistingFingerprints(
   metas: readonly { name: string; type: 'single' | 'hd' }[],
 ): Promise<{ index: WalletFingerprint[]; unreadable: string[] }> {
+  const { HDWallet, Wallet } = await import('mainnet-js');
   const index: WalletFingerprint[] = [];
   const unreadable: string[] = [];
   for (const meta of metas) {

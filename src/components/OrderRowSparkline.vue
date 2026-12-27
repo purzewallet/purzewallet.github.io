@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { fetchCauldronCandles } from '../lib/defi/cauldronTokenList';
 
 type Point = { t: number; v: number };
-type HistoryEntry = { at: number; points: Point[] };
+type HistoryEntry = { at: number; points: Point[]; failed?: boolean };
 
 const props = defineProps<{
   category: string;
@@ -15,30 +15,40 @@ const props = defineProps<{
 }>();
 
 const CACHE_TTL_MS = 5 * 60_000;
+const FAILURE_CACHE_TTL_MS = 60_000;
 const LOOKBACK_SECONDS = 7 * 24 * 60 * 60;
 const STEP_SECONDS = 2 * 60 * 60;
 const historyCache = new Map<string, HistoryEntry>();
 const pendingRequests = new Map<string, Promise<Point[]>>();
 
+function rememberHistory(key: string, entry: HistoryEntry) {
+  historyCache.set(key, entry);
+  while (historyCache.size > 40) {
+    const oldest = historyCache.keys().next().value;
+    if (oldest === undefined) break;
+    historyCache.delete(oldest);
+  }
+}
+
 async function getHistory(indexerUrl: string, category: string): Promise<Point[]> {
   const key = `${indexerUrl}:${category}`;
   const cached = historyCache.get(key);
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.points;
+  if (cached && Date.now() - cached.at < (cached.failed ? FAILURE_CACHE_TTL_MS : CACHE_TTL_MS)) {
+    if (cached.failed) throw new Error('Price history is temporarily unavailable');
+    return cached.points;
+  }
 
   let request = pendingRequests.get(key);
   if (!request) {
     const endSeconds = Math.floor(Date.now() / 1000);
     request = fetchCauldronCandles(indexerUrl, category, endSeconds - LOOKBACK_SECONDS, endSeconds, STEP_SECONDS)
       .then((points) => {
-        if (points.length >= 2) {
-          historyCache.set(key, { at: Date.now(), points });
-          while (historyCache.size > 40) {
-            const oldest = historyCache.keys().next().value;
-            if (oldest === undefined) break;
-            historyCache.delete(oldest);
-          }
-        }
+        rememberHistory(key, { at: Date.now(), points });
         return points;
+      })
+      .catch((error: unknown) => {
+        rememberHistory(key, { at: Date.now(), points: [], failed: true });
+        throw error;
       })
       .finally(() => pendingRequests.delete(key));
     pendingRequests.set(key, request);
@@ -47,17 +57,25 @@ async function getHistory(indexerUrl: string, category: string): Promise<Point[]
 }
 
 const points = ref<Point[]>([]);
+const historyState = ref<'loading' | 'ready' | 'error'>('loading');
 let requestId = 0;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
 async function loadHistory() {
   const id = ++requestId;
+  historyState.value = 'loading';
   try {
     const history = await getHistory(props.indexerUrl, props.category);
     const since = Date.now() - 24 * 60 * 60_000;
-    if (id === requestId) points.value = props.dayChange ? history.filter((point) => point.t >= since) : history;
+    if (id === requestId) {
+      points.value = props.dayChange ? history.filter((point) => point.t >= since) : history;
+      historyState.value = 'ready';
+    }
   } catch {
-    if (id === requestId) points.value = [];
+    if (id === requestId) {
+      points.value = [];
+      historyState.value = 'error';
+    }
   }
 }
 
@@ -83,11 +101,18 @@ function onChartPointerLeave() {
 }
 
 const changeText = computed(() => {
+  if (historyState.value === 'loading') return '24h loading';
+  if (historyState.value === 'error') return '24h unavailable';
   const first = points.value[0]?.v;
   const last = points.value.at(-1)?.v;
   if (points.value.length < 2 || !first || !last) return '24h —';
   const percent = (last / first - 1) * 100;
   return `24h ${percent > 0 ? '+' : ''}${percent.toFixed(2)}%`;
+});
+const historyStatusText = computed(() => {
+  if (historyState.value === 'loading') return 'Loading Riften price history';
+  if (historyState.value === 'error') return 'Riften price history is unavailable';
+  return points.value.length < 2 ? 'No recent Riften price history' : 'Riften price history';
 });
 
 const isRising = computed(() => (points.value.at(-1)?.v as number) >= (points.value[0]?.v ?? Infinity));
@@ -131,8 +156,8 @@ onBeforeUnmount(() => {
       <path class="order-row-sparkline-area" :class="isRising ? 'is-rising' : 'is-falling'" :d="areaPath" />
       <path class="order-row-sparkline-line" :class="isRising ? 'is-rising' : 'is-falling'" :d="path" />
     </svg>
-    <span v-else class="order-row-sparkline-empty" aria-hidden="true"></span>
-    <span class="spark-day-label">{{ changeText }}</span>
+    <span v-else class="order-row-sparkline-empty" aria-hidden="true" :title="historyStatusText"></span>
+    <span class="spark-day-label" :title="historyStatusText">{{ changeText }}</span>
   </div>
   <svg
     v-else-if="path"
@@ -150,7 +175,7 @@ onBeforeUnmount(() => {
     <line v-if="hoverPoint" class="order-row-sparkline-crosshair" :x1="hoverX" :x2="hoverX" y1="1" y2="17" />
     <circle v-if="hoverPoint" class="order-row-sparkline-dot" :cx="hoverX" :cy="pointY(hoverIndex)" r="0.9" />
   </svg>
-  <span v-else class="order-row-sparkline-empty" aria-hidden="true"></span>
+  <span v-else class="order-row-sparkline-empty" aria-hidden="true" :title="historyStatusText"></span>
 </template>
 
 <style scoped>

@@ -39,23 +39,29 @@ export function serverList(net: ElectrumNet): string[] {
 export function testServer(url: string, timeoutMs = 8000): Promise<number> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
-    const done = (height?: number) => {
+    let settled = false;
+    const done = (height?: number, reason = 'No response from Electrum server') => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       ws.close();
-      if (height === undefined) reject(new Error('No response'));
+      if (height === undefined) reject(new Error(reason));
       else resolve(height);
     };
-    const timer = setTimeout(() => done(), timeoutMs);
+    const timer = setTimeout(() => done(undefined, 'Connection timed out'), timeoutMs);
     const send = (id: number, method: string, params: unknown[]) => ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
     ws.onopen = () => send(1, 'server.version', ['Purze', '1.4']);
-    ws.onerror = () => done();
+    ws.onerror = () => done(undefined, 'WebSocket connection failed');
     ws.onmessage = (event) => {
       try {
         const reply = JSON.parse(String(event.data));
-        if (reply.error) done();
+        if (reply.error) done(undefined, 'Electrum server rejected its JSON-RPC request');
         else if (reply.id === 1) send(2, 'blockchain.headers.subscribe', []);
-        else if (reply.id === 2) done(reply.result.height);
-      } catch { done(); }
+        else if (reply.id === 2 && Number.isSafeInteger(reply.result?.height)) done(reply.result.height);
+        else if (reply.id === 2) done(undefined, 'Electrum server returned an invalid block height');
+      } catch {
+        done(undefined, 'Electrum server returned an invalid response');
+      }
     };
   });
 }

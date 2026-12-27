@@ -4,7 +4,6 @@
 // create / import / change-derivation code does. The wallet list itself (localStorage
 // "slim.wallets") is still owned and saved by App.vue.
 
-import { HDWallet, TestNetHDWallet, TestNetWallet, Wallet } from 'mainnet-js';
 import type { VaultWalletRecord } from './vaultCrypto';
 
 export type LocalWalletMeta = {
@@ -18,8 +17,9 @@ type NamedWalletClass = {
   namedExists?: (name: string) => Promise<boolean>;
 };
 
-function classFor(type: 'single' | 'hd'): NamedWalletClass {
-  return (type === 'hd' ? HDWallet : Wallet) as unknown as NamedWalletClass;
+async function classFor(type: 'single' | 'hd'): Promise<NamedWalletClass> {
+  const { HDWallet, Wallet } = await import('mainnet-js');
+  return (type === 'hd' ? HDWallet : Wallet) as NamedWalletClass;
 }
 
 /** The first receive address (index 0 for HD wallets), the same one the Dashboard shows. */
@@ -36,7 +36,7 @@ export async function readLocalWalletRecords(metas: LocalWalletMeta[]): Promise<
   const skipped: string[] = [];
   for (const meta of metas) {
     try {
-      const cls = classFor(meta.type);
+      const cls = await classFor(meta.type);
       // named() creates a brand-new random wallet when the name is unknown - never do that here.
       if (typeof cls.namedExists === 'function' && !(await cls.namedExists(meta.name))) {
         skipped.push(meta.name);
@@ -68,6 +68,7 @@ export async function readLocalWalletRecords(metas: LocalWalletMeta[]): Promise<
  * Returns whether the wallet re-derives the same first address that was recorded at backup.
  */
 export async function writeWalletRecord(record: VaultWalletRecord, targetName: string): Promise<boolean | null> {
+  const { HDWallet, TestNetHDWallet, TestNetWallet, Wallet } = await import('mainnet-js');
   const kind = record.walletId.slice(0, record.walletId.indexOf(':'));
   const testnetId = record.walletId.replace(/^(hd|seed|wif):mainnet:/, '$1:testnet:');
 
@@ -83,7 +84,8 @@ export async function writeWalletRecord(record: VaultWalletRecord, targetName: s
 
   if (!record.address) return null;
   try {
-    const wallet = await classFor(record.type).named(targetName);
+    const cls = (record.type === 'hd' ? HDWallet : Wallet) as NamedWalletClass;
+    const wallet = await cls.named(targetName);
     return firstAddress(record.type, wallet) === record.address;
   } catch {
     return null;
@@ -117,7 +119,8 @@ export async function copyWalletToName(
   newName: string,
   type: 'single' | 'hd',
 ): Promise<{ firstAddressMatches: boolean }> {
-  const cls = classFor(type);
+  const { HDWallet, TestNetHDWallet, TestNetWallet, Wallet } = await import('mainnet-js');
+  const cls = (type === 'hd' ? HDWallet : Wallet) as NamedWalletClass;
   if (typeof cls.namedExists === 'function' && !(await cls.namedExists(oldName))) {
     throw new Error('Stored wallet data was not found on this device');
   }

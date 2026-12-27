@@ -3,11 +3,11 @@
 // wires it up. All side effects (wallet access, relay transport, broadcast, storage) are injected,
 // which keeps the logic unit-testable without a network.
 import { computed, ref } from 'vue';
-import { createPurzeWizardAdapter, type PurzeWizardAdapter } from '../lib/wizardconnect/adapter';
+import type { PurzeWizardAdapter } from '../lib/wizardconnect/adapter';
 import { WIZARD_PATHS } from '../lib/wizardconnect/paths';
-import { buildTransactionPreview, type TransactionPreview } from '../lib/wizardconnect/preview';
-import { normalizeSignRequest, signWizardTransaction, type NormalizedSignRequest } from '../lib/wizardconnect/signing';
-import { createLibraryTransport, type TransportFactory, type WizardTransport } from '../lib/wizardconnect/transport';
+import type { TransactionPreview } from '../lib/wizardconnect/preview';
+import type { NormalizedSignRequest } from '../lib/wizardconnect/signing';
+import type { TransportFactory, WizardTransport } from '../lib/wizardconnect/transport';
 import { domainMismatchWarning, hostOf, parseWizardConnectUri, type ParsedWizardUri } from '../lib/wizardconnect/uri';
 
 export const WIZARD_SESSIONS_KEY = 'slim.wizardconnect.sessions.v1';
@@ -100,7 +100,6 @@ function randomId(): string {
 
 export function createWizardConnectStore(deps: WizardStoreDeps) {
   const storage = deps.storage ?? (typeof localStorage !== 'undefined' ? localStorage : memoryStorage());
-  const transportFactory = deps.transportFactory ?? createLibraryTransport;
   const notify = deps.notify ?? (() => undefined);
   const walletIcon = deps.walletIcon ?? '';
 
@@ -182,7 +181,8 @@ export function createWizardConnectStore(deps: WizardStoreDeps) {
     pendingConnects.value = pendingConnects.value.filter((p) => p.id !== id);
   }
 
-  function buildAdapter(wallet: WizardWalletContext, salt: string): PurzeWizardAdapter {
+  async function buildAdapter(wallet: WizardWalletContext, salt: string): Promise<PurzeWizardAdapter> {
+    const { createPurzeWizardAdapter } = await import('../lib/wizardconnect/adapter');
     return createPurzeWizardAdapter({
       getMnemonic: () => {
         const mnemonic = wallet.getMnemonic();
@@ -224,11 +224,12 @@ export function createWizardConnectStore(deps: WizardStoreDeps) {
 
   async function openTransport(session: WizardSession, wallet: WizardWalletContext) {
     opening.add(session.id);
-    const adapter = buildAdapter(wallet, session.salt);
+    const adapter = await buildAdapter(wallet, session.salt);
     adapters.set(session.id, adapter);
     patchSession(session.id, { status: 'connecting', error: undefined });
     try {
-      const transport = await transportFactory({ uri: session.uri, adapter, handlers: handlersFor(session.id) });
+      const factory = deps.transportFactory ?? (await import('../lib/wizardconnect/transport')).createLibraryTransport;
+      const transport = await factory({ uri: session.uri, adapter, handlers: handlersFor(session.id) });
       transports.set(session.id, transport);
       await transport.connect();
       patchSession(session.id, { status: 'connected' });
@@ -295,6 +296,10 @@ export function createWizardConnectStore(deps: WizardStoreDeps) {
       if (!wallet || wallet.walletName !== session.walletName) throw new Error('The wallet for this session is not active.');
       if (wallet.kind !== 'hd') throw new Error(ERR_NEEDS_HD);
       if (pendingSigns.value.length >= MAX_PENDING_SIGNS) throw new Error('Too many pending signing requests.');
+      const [{ normalizeSignRequest }, { buildTransactionPreview }] = await Promise.all([
+        import('../lib/wizardconnect/signing'),
+        import('../lib/wizardconnect/preview'),
+      ]);
       const request = normalizeSignRequest(raw);
       const preview = buildTransactionPreview(request.wc, request.inputPaths, wallet.network === 'mainnet' ? 'bitcoincash' : 'bchtest');
       if (preview.feeSats < 0n) throw new Error('Transaction outputs exceed inputs.');
@@ -330,6 +335,7 @@ export function createWizardConnectStore(deps: WizardStoreDeps) {
     const transport = transports.get(pending.sessionId);
     try {
       if (!adapter || !transport) throw new Error('Session is not connected.');
+      const { signWizardTransaction } = await import('../lib/wizardconnect/signing');
       const signed = signWizardTransaction(pending.request, adapter);
       if (pending.preview.broadcast) {
         if (!deps.broadcast) throw new Error('Broadcasting is not available.');

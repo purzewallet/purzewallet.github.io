@@ -86,9 +86,8 @@ async function runCheck(ctx: CauldronContext, force: boolean): Promise<void> {
       if (failedOwners.length === 0) cache.set(ctx.walletKey, { at: lastCheckedAt.value, positions: next });
       status.value = 'ready';
       if (failedOwners.length > 0) errorMessage.value = 'Some addresses could not be checked';
-    } catch (error) {
+    } catch {
       if (myRequest !== requestId) return;
-      console.error('Cauldron check failed:', error);
       status.value = 'error';
       errorMessage.value = 'Unable to check Cauldron - check connection';
     } finally {

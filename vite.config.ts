@@ -1,6 +1,7 @@
 import { defineConfig, type PluginOption } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 // Single source of truth for the version shown in the app: package.json.
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as { version: string };
@@ -20,6 +21,14 @@ export default defineConfig(async ({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
     },
+    resolve: {
+      alias: [
+        {
+          find: /^crypto$/,
+          replacement: fileURLToPath(new URL('./src/lib/browserCrypto.ts', import.meta.url)),
+        },
+      ],
+    },
     plugins: [vue(), ...analyze],
     optimizeDeps: {
       esbuildOptions: {
@@ -27,6 +36,7 @@ export default defineConfig(async ({ mode }) => {
       },
     },
     build: {
+      chunkSizeWarningLimit: 750,
       target: 'esnext',
       rollupOptions: {
         output: {
@@ -34,7 +44,8 @@ export default defineConfig(async ({ mode }) => {
           // Only packages the app always needs (or only loads on demand) are named, so nothing lazy turns eager.
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('/mainnet-js/') || id.includes('/@bitauth/libauth/')) return 'vendor-bch';
+            if (id.includes('/mainnet-js/')) return 'vendor-wallet';
+            if (id.includes('/@bitauth/libauth/')) return 'vendor-libauth';
             if (id.includes('/lightweight-charts/')) return 'vendor-charts';
             return undefined;
           },

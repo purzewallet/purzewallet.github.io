@@ -145,6 +145,45 @@
 
 /* ---------- Base ---------- */
 
+html,
+body {
+  scrollbar-width: thin;
+  scrollbar-color: #a855f7 transparent;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.app-shell::-webkit-scrollbar,
+.app-shell *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track,
+.app-shell::-webkit-scrollbar-track,
+.app-shell *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb,
+.app-shell::-webkit-scrollbar-thumb,
+.app-shell *::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #a855f7;
+  background-clip: padding-box;
+}
+
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover,
+.app-shell::-webkit-scrollbar-thumb:hover,
+.app-shell *::-webkit-scrollbar-thumb:hover {
+  background: #ccb3f4;
+  background-clip: padding-box;
+}
+
 .app-shell {
   position: relative;
   max-width: 440px;
@@ -166,6 +205,8 @@
 .app-shell * {
   box-sizing: border-box;
   min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent) transparent;
 }
 
 /* Full-bleed background: purple glow at the top fading into near-black. */
@@ -292,6 +333,18 @@
   height: 36px;
   object-fit: contain;
   filter: drop-shadow(0 0 8px var(--accent-glow));
+}
+
+.brand-about-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
 .brand-title {
@@ -1902,6 +1955,10 @@
   position: relative;
   z-index: 20;
   overflow: visible;
+}
+
+.group-card.has-menu:has(.ui-select.is-open) {
+  z-index: 30;
 }
 
 .group-card.pad {

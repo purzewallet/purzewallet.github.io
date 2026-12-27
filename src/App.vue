@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import DappBrowser from './components/DappBrowser.vue';
 import AppLock from './components/AppLock.vue';
 import { lock, requireAuth } from './lib/appLock';
 import LockSettings from './components/LockSettings.vue';
@@ -15,17 +14,13 @@ import { installSheetBehavior } from './lib/sheetBehavior';
 import { consolidateTx, type ActivityKind } from './lib/activity';
 import NumberFlow from '@number-flow/vue';
 import { provide, computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue';
-import { BaseWallet, Config, DefaultProvider, HDWallet, NetworkType, TestNetHDWallet, TestNetWallet, TokenMintRequest, TokenSendRequest, UnitEnum, Wallet, WatchWallet, convert } from 'mainnet-js';
-import { IndexedDBProvider } from '@mainnet-cash/indexeddb-storage';
 import type { IWalletKit, WalletKitTypes } from '@reown/walletkit';
-import { base58AddressToLockingBytecode, binToHex, cashAddressToLockingBytecode, decodeTransaction, encodeLockingBytecodeP2pkh, hexToBin, lockingBytecodeToCashAddress, secp256k1, sha256 } from '@bitauth/libauth';
 import type { WcSignMessageRequest, WcSignTransactionRequest } from '@bch-wc2/interfaces';
 import { buildOwnAccountIndexScanCandidates, DERIVATION_PATHS, DERIVATION_SCAN_CANDIDATES, type DerivationPathType, OWN_ACCOUNT_INDEX_GAP_LIMIT, parseDerivationPath, resolveDerivationPaths } from './lib/derivation';
 import UiSelect from './components/UiSelect.vue';
 import InstallApp from './components/InstallApp.vue';
 import InfoHint from './components/InfoHint.vue';
 import AutopilotLogo from './components/AutopilotLogo.vue';
-import AutopilotMarketPanel from './components/AutopilotMarketPanel.vue';
 import PriceDisplayBar from './components/PriceDisplayBar.vue';
 import HistoryClearBar, { type HistoryClearScope } from './components/HistoryClearBar.vue';
 import { buildWalletList, forEachWithLimit, isWalletEmpty, parseWalletFigures, serializeWalletFigures, type SavedWalletFigures, type WalletListFilter, type WalletListRow } from './lib/walletList';
@@ -43,7 +38,7 @@ import type { SwapToken } from './components/SwapSheet.vue';
 import type { FundPreview } from './components/FundAdjustSheet.vue';
 import type { TransferHoldings, TransferRequest } from './components/WalletTransferSheet.vue';
 import { findDustCandidates, summariseDustSelection, type DustCandidate } from './lib/dustCleanup';
-import { createNftMetadataLoader, nftHoldingsFromUtxos, type NftHolding } from './lib/nft/nftUtils';
+import { createNftMetadataLoader, DEFAULT_IPFS_GATEWAY, getIpfsGateways, IPFS_GATEWAYS, normalizeIpfsGateway, nftHoldingsFromUtxos, preferredIpfsGateway, resolveIpfsImageUri, setPreferredIpfsGateway, type NftHolding } from './lib/nft/nftUtils';
 import {
   fungibleTotalsFromUtxos,
   formatNftGroups,
@@ -73,8 +68,11 @@ import { recommendationCandidates, scoreRecommendation, topRecommendations, type
 import { AUTOPILOT_BLOCK_AFTER_EXIT_MS, AUTOPILOT_BLOCK_AFTER_NO_FILL_MS, AUTOPILOT_DEFAULT_BUY_TIMEOUT_MINUTES, AUTOPILOT_DEFAULT_MAX_LOSS_PERCENT, AUTOPILOT_DEFAULT_MIN_TVL_BCH, AUTOPILOT_DEFAULT_PATIENCE_HOURS, AUTOPILOT_DEFAULT_ROUND_GAIN_PERCENT, AUTOPILOT_DEFAULT_ROUND_STOP_PERCENT, AUTOPILOT_DEFAULT_TARGET_PERCENT, AUTOPILOT_ENTRY_PREMIUM_BPS, AUTOPILOT_HISTORY_HOURS_AGO, AUTOPILOT_HISTORY_LIMIT, AUTOPILOT_LOW_TVL_WARNING_SATS, AUTOPILOT_MIN_24H_MOVE_PERCENT, AUTOPILOT_MIN_POOL_SUPPLY_SHARE_PERCENT, AUTOPILOT_ROUND_FEE_SATS, autopilotBuyAccounting, autopilotBuyLimitPriceScaled, autopilotOrderNeedsRecovery, autopilotSellAccounting, canAllowBelowMinTvl, autopilotConfigFromSettings, autopilotInputFromConfig, autopilotExitLimitPriceScaled, canEditAutopilotRun, parseAutopilotEdit, autopilotSellLimitPriceScaled, autopilotSettingsFromConfig, averagePriceScaled, decideAutopilotSell, evaluateAutopilotCandidate, formatSharePercent, hasBuyTimedOut, holdingValueSats, isAutopilotGoalReached, isQuietCandidate, isAutopilotTokenBlocked, lossCapFloorSats, matchAutopilotPreset, parseAutopilotSettings, parseStoredAutopilotRun, poolSupplySharePercent, pruneAutopilotBlocked, rankAutopilotCandidates, scoreAutopilotHistory, sortByMovement, suggestAutopilotPresets, targetGainSats, topMoverCategories, type AutopilotCandidate, type AutopilotPreset, type AutopilotPresetId, type AutopilotRoundOutcome, type AutopilotRoundRecord, type AutopilotRun, type AutopilotSettings, type AutopilotSettingsInput } from './lib/defi/autopilot';
 import { planAutopilotFundChange, planGridFundChange } from './lib/defi/fundEdit';
 import { useNostrVault } from './composables/useNostrVault';
-import { checkImportCandidate, duplicateToast, readExistingFingerprints, samePathWarning, type ImportCandidate } from './lib/duplicateWallet';
-import { normalizeMnemonic, normalizePrivateKey, parseWalletId, splitPath } from './lib/walletIdentity';
+import { NOTIFICATION_SETTINGS_STORAGE_KEY, useNotificationCenter } from './composables/useNotificationCenter';
+import { getDisplayHost, useWcDappHistory } from './composables/useWcDappHistory';
+import { useWcConnectionProposals } from './composables/useWcConnectionProposals';
+import type { ImportCandidate } from './lib/duplicateWallet';
+import { duplicateToast, normalizeMnemonic, normalizePrivateKey, parseWalletId, samePathWarning, splitPath } from './lib/walletIdentity';
 import type { AllocationEntry } from './components/WalletAllocationChart.vue';
 import type { ConnectProtocol } from './components/wizardconnect/WizardConnectConnect.vue';
 
@@ -92,6 +90,8 @@ const CauldronWithdrawSheet = defineAsyncComponent(() => import('./components/Ca
 const CauldronDepositSheet = defineAsyncComponent(() => import('./components/CauldronDepositSheet.vue'));
 const CollectiblesTab = defineAsyncComponent(() => import('./components/CollectiblesTab.vue'));
 const WalletAllocationChart = defineAsyncComponent(() => import('./components/WalletAllocationChart.vue'));
+const DappBrowser = defineAsyncComponent(() => import('./components/DappBrowser.vue'));
+const AutopilotMarketPanel = defineAsyncComponent(() => import('./components/AutopilotMarketPanel.vue'));
 const WizardConnectConnect = defineAsyncComponent(() => import('./components/wizardconnect/WizardConnectConnect.vue'));
 const WizardConnectConnectDialog = defineAsyncComponent(() => import('./components/wizardconnect/WizardConnectConnectDialog.vue'));
 const WizardConnectSessionRequestDialog = defineAsyncComponent(() => import('./components/wizardconnect/WizardConnectSessionRequestDialog.vue'));
@@ -103,6 +103,13 @@ import { looksLikeWizardUri, normalizeWizardUri } from './lib/wizardconnect/uri'
 import { parseRecipientQrPayload } from './lib/recipientQr';
 
 type WalletKind = 'single' | 'hd';
+type MainnetModule = typeof import('mainnet-js');
+type LibauthModule = typeof import('@bitauth/libauth');
+type MainnetWallet = InstanceType<MainnetModule['Wallet']>;
+type MainnetHDWallet = InstanceType<MainnetModule['HDWallet']>;
+type MainnetTestNetWallet = InstanceType<MainnetModule['TestNetWallet']>;
+type MainnetTestNetHDWallet = InstanceType<MainnetModule['TestNetHDWallet']>;
+
 type SessionMap = Record<string, {
   peerName: string;
   peerUrl?: string;
@@ -125,7 +132,31 @@ type WalletBalanceEntry = {
   hasTokens?: boolean;
 };
 
-type ActiveWallet = Wallet | HDWallet | TestNetWallet | TestNetHDWallet;
+type ActiveWallet = MainnetWallet | MainnetHDWallet | MainnetTestNetWallet | MainnetTestNetHDWallet;
+
+let BaseWallet!: MainnetModule['BaseWallet'];
+let Config!: MainnetModule['Config'];
+let DefaultProvider!: MainnetModule['DefaultProvider'];
+let HDWallet!: MainnetModule['HDWallet'];
+let TestNetHDWallet!: MainnetModule['TestNetHDWallet'];
+let TestNetWallet!: MainnetModule['TestNetWallet'];
+let TokenMintRequest!: MainnetModule['TokenMintRequest'];
+let TokenSendRequest!: MainnetModule['TokenSendRequest'];
+let UnitEnum!: MainnetModule['UnitEnum'];
+let Wallet!: MainnetModule['Wallet'];
+let WatchWallet!: MainnetModule['WatchWallet'];
+let convert!: MainnetModule['convert'];
+let base58AddressToLockingBytecode!: LibauthModule['base58AddressToLockingBytecode'];
+let binToHex!: LibauthModule['binToHex'];
+let cashAddressToLockingBytecode!: LibauthModule['cashAddressToLockingBytecode'];
+let decodeTransaction!: LibauthModule['decodeTransaction'];
+let encodeLockingBytecodeP2pkh!: LibauthModule['encodeLockingBytecodeP2pkh'];
+let hexToBin!: LibauthModule['hexToBin'];
+let lockingBytecodeToCashAddress!: LibauthModule['lockingBytecodeToCashAddress'];
+let secp256k1!: LibauthModule['secp256k1'];
+let sha256!: LibauthModule['sha256'];
+const walletLibrariesReady = ref(false);
+const NetworkType = { Mainnet: 'mainnet' } as const;
 
 type TokenSummary = {
   category: string;
@@ -216,32 +247,6 @@ type PendingWcRequest = {
   method: string;
   peerName: string;
   event: WalletKitTypes.SessionRequest;
-};
-
-type PendingWcConnectionProposal = {
-  id: number;
-  appName: string;
-  appUrl?: string;
-  appIcon?: string;
-};
-
-type NotificationSettingKey = 'sendFunds' | 'receiveFunds' | 'walletConnectApproval' | 'tradingActivity';
-
-type NotificationItem = {
-  id: string;
-  label: string;
-  icon: string;
-  settingKey: NotificationSettingKey;
-};
-
-type NotificationEventItem = {
-  id: string;
-  type: NotificationSettingKey;
-  label: string;
-  icon: string;
-  message: string;
-  createdAt: number;
-  read: boolean;
 };
 
 type TokenHistoryItem = {
@@ -339,15 +344,8 @@ const HIDDEN_TOKEN_CATEGORIES_STORAGE_KEY = 'slim.hiddenTokenCategories.v1';
 const COINPAPRIKA_BCH_TICKER_URL = 'https://api.coinpaprika.com/v1/tickers/bch-bitcoin-cash';
 const FAVORITE_TOKEN_CATEGORIES_STORAGE_KEY = 'slim.favoriteTokenCategories.v1';
 const DASHBOARD_ASSET_SORT_STORAGE_KEY = 'purze.dashboardAssetSort.v1';
-const NOTIFICATION_SETTINGS_STORAGE_KEY = 'slim.notificationSettings.v1';
-const NOTIFICATION_EVENTS_STORAGE_KEY = 'slim.notificationEvents.v1';
-const IPFS_GATEWAY = 'https://dweb.link/ipfs/';
-const IPFS_GATEWAYS_LIST = [
-  'https://dweb.link/ipfs/',
-  'https://ipfs.io/ipfs/',
-  'https://cloudflare-ipfs.com/ipfs/',
-  'https://gateway.pinata.cloud/ipfs/',
-];
+const IPFS_GATEWAY_STORAGE_KEY = 'purze.ipfsGateway.v1';
+const IPFS_CUSTOM_GATEWAY_STORAGE_KEY = 'purze.ipfsCustomGateway.v1';
 const BCH_ICON_URI = 'https://bitcoincash.org/img/green/bitcoin-cash-circle.svg';
 const MAX_TOKEN_NAME_CACHE_ENTRIES = 350;
 const SUPPORTED_FIAT_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'CNY', 'INR', 'PHP'];
@@ -713,50 +711,10 @@ let limitOrderReferenceRequestId = 0;
 let autoSpotGridAvailabilityRequestId = 0;
 let limitOrdersStorageAvailable = true;
 let autoSpotGridsStorageAvailable = true;
-const notificationMenuOpen = ref(false);
-const notificationMenuEl = ref<HTMLElement | null>(null);
-const notificationsModalEl = ref<HTMLElement | null>(null);
-const notificationSettings = ref<Record<NotificationSettingKey, boolean>>({
-  sendFunds: true,
-  receiveFunds: true,
-  walletConnectApproval: true,
-  tradingActivity: true,
-});
-const notificationEvents = ref<NotificationEventItem[]>([]);
 const previousBchBalance = ref<bigint | null>(null);
 const previousTokenTotals = ref<Record<string, bigint>>({});
 const hasNotificationBalanceBaseline = ref(false);
 const walletModalView = ref<'wallets' | 'notifications'>('wallets');
-const notificationPanelView = ref<'list' | 'settings'>('list');
-const notificationListFilter = ref<'unread' | 'all'>('unread');
-const notificationVisibleCount = ref(8);
-const notificationPageSize = ref(8);
-
-const filteredNotificationEvents = computed(() => {
-  const byType = notificationEvents.value.filter((item) => notificationSettings.value[item.type]);
-  if (notificationListFilter.value === 'unread') {
-    return byType.filter((i) => !i.read);
-  }
-  return byType;
-});
-
-const displayedNotifications = computed(() => filteredNotificationEvents.value.slice(0, notificationVisibleCount.value));
-const notificationGroups = computed(() => {
-  const groups: Array<{ key: string; label: string; items: NotificationEventItem[] }> = [];
-  for (const item of displayedNotifications.value) {
-    const date = new Date(item.createdAt);
-    const key = Number.isNaN(date.getTime()) ? 'unknown' : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-    const label = formatNotificationDay(item.createdAt);
-    const current = groups[groups.length - 1];
-    if (current?.key === key) current.items.push(item);
-    else groups.push({ key, label, items: [item] });
-  }
-  return groups;
-});
-
-watch([notificationListFilter, filteredNotificationEvents], () => {
-  notificationVisibleCount.value = notificationPageSize.value;
-});
 
 function readStoredNetworkMode(): NetworkMode {
   try {
@@ -832,10 +790,64 @@ function readSettingsMode(): SettingsMode {
 }
 const settingsMode = ref<SettingsMode>(readSettingsMode());
 const isAdvancedMode = computed(() => settingsMode.value === 'advanced');
+const {
+  notificationMenuOpen,
+  notificationMenuEl,
+  notificationsModalEl,
+  notificationSettings,
+  notificationEvents,
+  notificationPanelView,
+  notificationListFilter,
+  notificationVisibleCount,
+  notificationPageSize,
+  filteredNotificationEvents,
+  displayedNotifications,
+  notificationGroups,
+  hasEnabledNotificationTypes,
+  notificationCount,
+  allNotificationItems,
+  formatNotificationTime,
+  formatNotificationDay,
+  notificationTone,
+  notificationDescription,
+  loadEvents: loadNotificationEvents,
+  applyMode: applyNotificationMode,
+  pushNotification,
+  setNotificationPanelView,
+  onNotificationSettingToggle,
+  toggleNotificationMenu,
+  closeNotificationMenu,
+  handleNotificationClick,
+  markAllNotificationsRead,
+} = useNotificationCenter({
+  isAdvancedMode,
+  setStatus: (message) => { status.value = message; },
+  setOverlay: (screen) => { activeOverlayScreen.value = screen; },
+  onSelectNotification: (item) => {
+    if (item.type === 'tradingActivity') {
+      openOrdersOverview();
+    } else if (item.type === 'walletConnectApproval' && wcNeedsReview.value) {
+      wcReviewOpen.value = true;
+    } else {
+      openActivitySheet();
+    }
+  },
+});
 
 // Block explorer used for "view address" / "view transaction" links on mainnet (chipnet has its own).
 const explorerId = ref<ExplorerId>(readSavedExplorerId());
 const explorerOptions = [...EXPLORERS.map((explorer) => ({ value: explorer.id, label: explorer.label })), { value: 'custom', label: 'Custom...' }];
+const ipfsGatewayOptions = IPFS_GATEWAYS.map((gateway) => ({
+  value: gateway,
+  label: gateway.replace(/^https:\/\//, '').replace(/\/ipfs\/$/, ''),
+})).concat({ value: 'custom', label: 'Custom...' });
+const customIpfsGatewaySelected = ref(false);
+const ipfsGatewaySelection = computed(() =>
+  customIpfsGatewaySelected.value || !IPFS_GATEWAYS.includes(preferredIpfsGateway.value)
+    ? 'custom'
+    : preferredIpfsGateway.value
+);
+const customIpfsGatewayInput = ref('');
 const customExplorer = ref<CustomExplorer>(readCustomExplorer());
 const customAddressValid = computed(() => isValidExplorerTemplate(customExplorer.value.address, ADDRESS_PLACEHOLDER));
 const customTxValid = computed(() => isValidExplorerTemplate(customExplorer.value.tx, TX_PLACEHOLDER));
@@ -960,30 +972,63 @@ const wizUri = ref('');
 const walletKit = ref<IWalletKit | null>(null);
 const wcSessions = ref<SessionMap>({});
 const pendingWcRequests = ref<PendingWcRequest[]>([]);
-const pendingWcConnectionProposals = ref<PendingWcConnectionProposal[]>([]);
-const isHandlingWcConnectionProposal = ref(false);
 const isHandlingWcApproval = ref(false);
 
-Config.UseIndexedDBCache = true;
-BaseWallet.StorageProvider = IndexedDBProvider;
-Config.DefaultParentDerivationPath = DERIVATION_PATHS.standard.parent;
+let walletLibrariesInitialization: Promise<void> | undefined;
 
-// mainnet-js normally talks to a single random Electrum/Fulcrum server (often
-// blackie.c3-soft.com). If that one server is down, blocked, or refuses the
-// websocket handshake, every wallet call fails with an ERR_CONNECTION_REFUSED
-// style error. Giving it a list of known-good public servers instead lets it
-// fall back to the next one automatically, the same way Cashonize does.
-DefaultProvider.servers.mainnet = serverList('mainnet');
-DefaultProvider.servers.testnet = serverList('testnet');
+function ensureWalletLibraries(): Promise<void> {
+  if (!walletLibrariesInitialization) {
+    walletLibrariesInitialization = Promise.all([
+      import('mainnet-js'),
+      import('@mainnet-cash/indexeddb-storage'),
+      import('@bitauth/libauth'),
+    ]).then(([mainnet, { IndexedDBProvider }, libauth]) => {
+      BaseWallet = mainnet.BaseWallet;
+      Config = mainnet.Config;
+      DefaultProvider = mainnet.DefaultProvider;
+      HDWallet = mainnet.HDWallet;
+      TestNetHDWallet = mainnet.TestNetHDWallet;
+      TestNetWallet = mainnet.TestNetWallet;
+      TokenMintRequest = mainnet.TokenMintRequest;
+      TokenSendRequest = mainnet.TokenSendRequest;
+      UnitEnum = mainnet.UnitEnum;
+      Wallet = mainnet.Wallet;
+      WatchWallet = mainnet.WatchWallet;
+      convert = mainnet.convert;
+      base58AddressToLockingBytecode = libauth.base58AddressToLockingBytecode;
+      binToHex = libauth.binToHex;
+      cashAddressToLockingBytecode = libauth.cashAddressToLockingBytecode;
+      decodeTransaction = libauth.decodeTransaction;
+      encodeLockingBytecodeP2pkh = libauth.encodeLockingBytecodeP2pkh;
+      hexToBin = libauth.hexToBin;
+      lockingBytecodeToCashAddress = libauth.lockingBytecodeToCashAddress;
+      secp256k1 = libauth.secp256k1;
+      sha256 = libauth.sha256;
+
+      Config.UseIndexedDBCache = true;
+      BaseWallet.StorageProvider = IndexedDBProvider;
+      Config.DefaultParentDerivationPath = DERIVATION_PATHS.standard.parent;
+
+      // Prefer known servers and let mainnet-js fall back when one is unreachable.
+      DefaultProvider.servers.mainnet = serverList('mainnet');
+      DefaultProvider.servers.testnet = serverList('testnet');
+      walletLibrariesReady.value = true;
+    }).catch((error: unknown) => {
+      walletLibrariesInitialization = undefined;
+      throw error;
+    });
+  }
+  return walletLibrariesInitialization;
+}
 
 /** HD wallet class for the selected network (used for seed scans / consolidation too). */
-function hdWalletClass(): typeof HDWallet {
-  return (isChipnet.value ? TestNetHDWallet : HDWallet) as unknown as typeof HDWallet;
+function hdWalletClass(): MainnetModule['HDWallet'] {
+  return isChipnet.value ? TestNetHDWallet : HDWallet;
 }
 
 /** Single-address wallet for an exact BIP44 candidate path, including change-chain addresses. */
-function walletAtDerivationPath(seed: string, fullPath: string): Promise<Wallet | TestNetWallet> {
-  const WalletClass = (isChipnet.value ? TestNetWallet : Wallet) as unknown as typeof Wallet;
+function walletAtDerivationPath(seed: string, fullPath: string): Promise<MainnetWallet | MainnetTestNetWallet> {
+  const WalletClass = isChipnet.value ? TestNetWallet : Wallet;
   const network = isChipnet.value ? 'testnet' : 'mainnet';
   return WalletClass.fromId(`seed:${network}:${seed}:${fullPath}`);
 }
@@ -1264,7 +1309,11 @@ type AllocationSourceEntry = {
 // sats per smallest token unit; null = looked up but the token has no Cauldron pool / price.
 const tokenPriceSats = ref<Record<string, number | null>>({});
 const tokenPriceFetchedAt = new Map<string, number>();
+const tokenPriceFailures = ref(new Set<string>());
 const isLoadingTokenPrices = ref(false);
+const visibleTokenPriceFailureCount = computed(() =>
+  visibleTokenList.value.filter((token) => tokenPriceFailures.value.has(token.category)).length
+);
 
 /** Bulk portfolio valuation only (balances list, allocation chart): one cheap HTTP call per token. */
 async function fetchIndexerTokenPriceText(category: string): Promise<string | null> {
@@ -1297,13 +1346,14 @@ async function fetchTokenPriceSats(category: string): Promise<number | null> {
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
-async function loadTokenPrices() {
+async function loadTokenPrices(retryFailed = false) {
   if (isChipnet.value || isLoadingTokenPrices.value) return;
   const now = Date.now();
   const pending = visibleTokenList.value
     .filter((t) => t.fungibleAmount > 0n)
     .map((t) => t.category)
-    .filter((category) => now - (tokenPriceFetchedAt.get(category) ?? 0) > TOKEN_PRICE_TTL_MS);
+    .filter((category) => retryFailed && tokenPriceFailures.value.has(category)
+      || now - (tokenPriceFetchedAt.get(category) ?? 0) > (tokenPriceFailures.value.has(category) ? 60_000 : TOKEN_PRICE_TTL_MS));
   if (pending.length === 0) return;
 
   isLoadingTokenPrices.value = true;
@@ -1315,8 +1365,14 @@ async function loadTokenPrices() {
           const price = await fetchTokenPriceSats(category);
           tokenPriceFetchedAt.set(category, Date.now());
           tokenPriceSats.value = { ...tokenPriceSats.value, [category]: price };
+          if (tokenPriceFailures.value.has(category)) {
+            const next = new Set(tokenPriceFailures.value);
+            next.delete(category);
+            tokenPriceFailures.value = next;
+          }
         } catch {
-          // Network hiccup: leave it unpriced for now and retry on the next open.
+          tokenPriceFetchedAt.set(category, Date.now());
+          tokenPriceFailures.value = new Set(tokenPriceFailures.value).add(category);
         }
       }
     };
@@ -1391,9 +1447,6 @@ watch([() => activeOverlayScreen.value, visibleTokenList], ([screen]) => {
 });
 const currentWalletButtonLabel = computed(() => activeWalletName.value || 'Select Wallet');
 const pendingWcApproval = computed(() => pendingWcRequests.value[0] ?? null);
-const pendingWcConnectionProposal = computed(() => pendingWcConnectionProposals.value[0] ?? null);
-const hasPendingWcConnectionProposal = computed(() => pendingWcConnectionProposals.value.length > 0);
-const pendingWcConnectionProposalCount = computed(() => pendingWcConnectionProposals.value.length);
 const hasActiveWcSessions = computed(() => Object.keys(wcSessions.value).length > 0);
 const wcSessionEntries = computed(() => Object.entries(wcSessions.value));
 const wcSessionCount = computed(() => wcSessionEntries.value.length);
@@ -1438,172 +1491,6 @@ const selectedBchSendHistory = computed<BchSendHistoryRow[]>(() => tokenSendHist
   })
   .filter((item): item is BchSendHistoryRow => item !== null)
   .slice(0, 10));
-const allNotificationItems: NotificationItem[] = [
-  { id: 'send-funds', label: 'Send funds', icon: 'paper-plane', settingKey: 'sendFunds' },
-  { id: 'receive-funds', label: 'Receive funds', icon: 'wallet', settingKey: 'receiveFunds' },
-  { id: 'wallet-connect-approval', label: 'Wallet connect approval', icon: 'link', settingKey: 'walletConnectApproval' },
-  { id: 'trading-activity', label: 'Limit orders & grid trades', icon: 'chart-line', settingKey: 'tradingActivity' },
-];
-const hasEnabledNotificationTypes = computed(() => Object.values(notificationSettings.value).some(Boolean));
-const notificationItems = computed(() => notificationEvents.value.filter((item) => notificationSettings.value[item.type] && !item.read));
-const notificationCount = computed(() => notificationItems.value.length);
-const notificationUnreadIds = computed(() => new Set(notificationItems.value.map((item) => item.id)));
-
-function showBrowserNotification(entry: NotificationEventItem) {
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission !== 'granted') return;
-
-  try {
-    const notification = new Notification(entry.label, {
-      body: entry.message,
-      tag: entry.id,
-      renotify: false,
-      silent: false,
-    } as NotificationOptions & { renotify?: boolean });
-    notification.onclick = () => {
-      window.focus();
-    };
-  } catch {
-    // Ignore failures from the browser notification API.
-  }
-}
-
-function pushNotification(type: NotificationSettingKey, message: string) {
-  const definition = allNotificationItems.find((item) => item.settingKey === type);
-  if (!definition) return;
-  if (!notificationSettings.value[type]) return;
-
-  const entry: NotificationEventItem = {
-    id: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
-    type,
-    label: definition.label,
-    icon: definition.icon,
-    message,
-    createdAt: Date.now(),
-    read: false,
-  };
-
-  notificationEvents.value = [entry, ...notificationEvents.value].slice(0, 60);
-  showBrowserNotification(entry);
-}
-
-function notificationTone(item: NotificationEventItem): 'neutral' | 'success' | 'warn' {
-  if (/(failed|failure|error|interrupted|attention|required|cancelled)/i.test(`${item.label} ${item.message}`)) return 'warn';
-  if (/(received|sent|filled|completed|sold|bought|minted)/i.test(`${item.label} ${item.message}`)) return 'success';
-  return 'neutral';
-}
-
-function notificationDescription(item: NotificationItem): string {
-  if (item.settingKey === 'sendFunds') return 'Outgoing BCH and token transfers';
-  if (item.settingKey === 'receiveFunds') return 'Incoming BCH and token transfers';
-  if (item.settingKey === 'walletConnectApproval') return 'Connection and signing requests';
-  return 'Limit orders, grids and Autopilot';
-}
-
-function persistNotificationEvents() {
-  localStorage.setItem(NOTIFICATION_EVENTS_STORAGE_KEY, JSON.stringify(notificationEvents.value));
-}
-
-function persistNotificationSettings() {
-  localStorage.setItem(NOTIFICATION_SETTINGS_STORAGE_KEY, JSON.stringify(notificationSettings.value));
-}
-
-function setNotificationSetting(settingKey: NotificationSettingKey, enabled: boolean) {
-  if (!isAdvancedMode.value) return;
-  notificationSettings.value = {
-    ...notificationSettings.value,
-    [settingKey]: enabled,
-  };
-  persistNotificationSettings();
-}
-
-function onNotificationSettingToggle(settingKey: NotificationSettingKey, event: Event) {
-  const target = event.target;
-  if (!(target instanceof HTMLInputElement)) return;
-  const enabled = target.checked;
-  setNotificationSetting(settingKey, enabled);
-  if (enabled) {
-    void ensureBrowserNotificationPermission();
-  }
-}
-
-async function ensureBrowserNotificationPermission() {
-  if (typeof window === 'undefined') return;
-  if (!('Notification' in window)) {
-    status.value = 'This browser does not support notifications';
-    return;
-  }
-  if (!window.isSecureContext) {
-    status.value = 'Notifications require HTTPS (or localhost)';
-    return;
-  }
-
-  if (Notification.permission === 'granted') {
-    return;
-  }
-
-  if (Notification.permission === 'denied') {
-    status.value = 'Notifications are blocked. Enable them in browser settings.';
-    return;
-  }
-
-  try {
-    const permission = await Notification.requestPermission();
-    if (permission === 'granted') {
-      status.value = 'Notifications enabled';
-      return;
-    }
-    if (permission === 'denied') {
-      status.value = 'Notification permission denied';
-      return;
-    }
-    status.value = 'Notification permission dismissed';
-  } catch {
-    status.value = 'Unable to request notification permission';
-  }
-}
-
-function toggleNotificationMenu() {
-  if (notificationMenuOpen.value) {
-    notificationMenuOpen.value = false;
-    activeOverlayScreen.value = 'none';
-  } else {
-    notificationMenuOpen.value = true;
-    activeOverlayScreen.value = 'notifications';
-    if (hasEnabledNotificationTypes.value) {
-      void ensureBrowserNotificationPermission();
-    }
-  }
-}
-
-function closeNotificationMenu() {
-  notificationMenuOpen.value = false;
-  activeOverlayScreen.value = 'none';
-}
-
-function handleNotificationClick(item: NotificationEventItem) {
-  notificationEvents.value = notificationEvents.value.map((eventItem) =>
-    eventItem.id === item.id ? { ...eventItem, read: true } : eventItem,
-  );
-  closeNotificationMenu();
-  if (item.type === 'tradingActivity') {
-    openOrdersOverview();
-  } else if (item.type === 'walletConnectApproval' && wcNeedsReview.value) {
-    wcReviewOpen.value = true;
-  } else {
-    openActivitySheet();
-  }
-}
-
-function markAllNotificationsRead() {
-  const unreadIds = notificationUnreadIds.value;
-  if (unreadIds.size === 0) return;
-  notificationEvents.value = notificationEvents.value.map((eventItem) =>
-    unreadIds.has(eventItem.id) ? { ...eventItem, read: true } : eventItem,
-  );
-  status.value = 'All notifications marked as read';
-}
-
 function onDocumentClick(event: MouseEvent) {
   if (!notificationMenuOpen.value) return;
   const target = event.target;
@@ -1642,10 +1529,6 @@ function openDappConnections() {
   closeWalletTools();
   connectProtocol.value = wizard.enabled.value && wizardWalletIsHd.value ? 'wizardconnect' : 'walletconnect';
   openWalletConnectModal({ focus: true });
-}
-
-function setNotificationPanelView(view: 'list' | 'settings') {
-  notificationPanelView.value = view;
 }
 
 function setSendModalTabView(view: 'send' | 'history') {
@@ -1807,7 +1690,7 @@ function closeAssetScreen() {
 }
 
 const swapInitialCategory = ref<string | undefined>(undefined);
-const swapWallet = computed<Wallet | HDWallet | null>(() => {
+const swapWallet = computed<MainnetWallet | MainnetHDWallet | null>(() => {
   const active = activeWallet.value;
   if ((active instanceof Wallet || active instanceof HDWallet) && active.network === NetworkType.Mainnet) return active;
   return null;
@@ -4229,7 +4112,7 @@ type AutopilotOrderInput = {
 };
 
 // Creates a normal limit order for the run, with the same funds checks as a manually created order.
-async function autopilotPlaceOrder(run: AutopilotRun, wallet: Wallet | HDWallet, input: AutopilotOrderInput): Promise<LimitOrder> {
+async function autopilotPlaceOrder(run: AutopilotRun, wallet: MainnetWallet | MainnetHDWallet, input: AutopilotOrderInput): Promise<LimitOrder> {
   if (input.amountRaw <= 0n) throw new Error('The order amount is too small');
   const utxos = await wallet.getUtxos();
   const pureBchSats = utxos.reduce((sum, utxo) => !utxo.token ? sum + BigInt(utxo.satoshis) : sum, 0n);
@@ -4338,7 +4221,7 @@ function retainStoppedAutopilotRound(run: AutopilotRun): boolean {
   return true;
 }
 
-async function autopilotStartRound(run: AutopilotRun, wallet: Wallet | HDWallet) {
+async function autopilotStartRound(run: AutopilotRun, wallet: MainnetWallet | MainnetHDWallet) {
   const settings = autopilotSettingsFromConfig(run.config);
   const cash = BigInt(run.cashSats);
   if (isAutopilotGoalReached(cash, settings.fundSats, settings.targetHundredths)) {
@@ -4421,7 +4304,7 @@ async function autopilotStartRound(run: AutopilotRun, wallet: Wallet | HDWallet)
 }
 
 // The buy filled: record what was paid and place the sell order (or, when stopping, sell at market / keep).
-async function autopilotOnBuyFilled(run: AutopilotRun, wallet: Wallet | HDWallet, order: LimitOrder) {
+async function autopilotOnBuyFilled(run: AutopilotRun, wallet: MainnetWallet | MainnetHDWallet, order: LimitOrder) {
   const round = run.round;
   if (!round) return;
   if (!order.filledTokenRaw || !order.filledBchSats) {
@@ -4461,7 +4344,7 @@ async function autopilotOnBuyFilled(run: AutopilotRun, wallet: Wallet | HDWallet
 }
 
 // Closes the round at market: cancels the waiting sell order and places a sell that fills right away.
-async function autopilotBeginExit(run: AutopilotRun, wallet: Wallet | HDWallet, reason: AutopilotRoundOutcome, text: string): Promise<boolean> {
+async function autopilotBeginExit(run: AutopilotRun, wallet: MainnetWallet | MainnetHDWallet, reason: AutopilotRoundOutcome, text: string): Promise<boolean> {
   const round = run.round;
   if (!round?.tokenAmountRaw) return false;
   const waiting = round.sellOrderId ? limitOrders.value.find((order) => order.id === round.sellOrderId) : undefined;
@@ -4568,7 +4451,7 @@ function autopilotOnSellFilled(run: AutopilotRun, order: LimitOrder) {
   }
 }
 
-async function autopilotTickRound(run: AutopilotRun, wallet: Wallet | HDWallet) {
+async function autopilotTickRound(run: AutopilotRun, wallet: MainnetWallet | MainnetHDWallet) {
   const round = run.round;
   if (!round) return;
   const settings = autopilotSettingsFromConfig(run.config);
@@ -4661,7 +4544,7 @@ async function autopilotTickRound(run: AutopilotRun, wallet: Wallet | HDWallet) 
 }
 
 // Emergency stop in progress: cancel what is waiting, then sell back to BCH (or keep the tokens).
-async function autopilotTickStopping(run: AutopilotRun, wallet: Wallet | HDWallet) {
+async function autopilotTickStopping(run: AutopilotRun, wallet: MainnetWallet | MainnetHDWallet) {
   const round = run.round;
   if (!round) {
     autopilotFinish('stopped', 'Stopped by you. Nothing was left open');
@@ -7017,13 +6900,18 @@ function autoSpotGridHistoryEntries(grid: AutoSpotGrid): HistoryEntry[] {
 
 provide('notifyCopy', (message: string) => { status.value = message; });
 
-type FailedAttempt = { message?: string; createdAt: number; updatedAt?: number };
+type FailedAttempt = { message?: string; createdAt?: number; updatedAt?: number };
+function formatFailedAttemptTime(attempt: FailedAttempt): string {
+  const timestamp = attempt.updatedAt ?? attempt.createdAt;
+  return timestamp === undefined ? 'Time unavailable' : formatAutoSpotGridTradeTime(timestamp);
+}
 function groupFailedAttempts(attempts: FailedAttempt[]): { message: string; times: number[] }[] {
   const groups = new Map<string, number[]>();
   for (const attempt of attempts) {
     const message = attempt.message || 'Retry - no fill';
     const times = groups.get(message) ?? [];
-    times.push(attempt.updatedAt ?? attempt.createdAt);
+    const timestamp = attempt.updatedAt ?? attempt.createdAt;
+    if (timestamp !== undefined) times.push(timestamp);
     groups.set(message, times);
   }
   return Array.from(groups, ([message, times]) => ({ message, times }));
@@ -7033,7 +6921,7 @@ const copiedFailedId = ref('');
 const copyFailedError = ref('');
 let copiedFailedTimer: ReturnType<typeof setTimeout> | undefined;
 async function copyFailedLog(entryId: string, attempts: FailedAttempt[]) {
-  const lines = attempts.map((a) => `${formatAutoSpotGridTradeTime(a.updatedAt ?? a.createdAt)}  ${a.message || 'Retry - no fill'}`);
+  const lines = attempts.map((a) => `${formatFailedAttemptTime(a)}  ${a.message || 'Retry - no fill'}`);
   const inputs = readRejectedTxLog();
   if (inputs.length) lines.push('', 'Rejected inputs (this device):', JSON.stringify(inputs, null, 2));
   copyFailedError.value = '';
@@ -7880,7 +7768,7 @@ const gridDropGuards = new Map<string, GridDropGuard>();
 /** Last grid broadcast per wallet: the next trade waits so it does not spend the same coins. */
 const gridLastBroadcastAt = new Map<string, number>();
 
-async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: Wallet | HDWallet, walletAddressAtStart: string): Promise<boolean> {
+async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWallet | MainnetHDWallet, walletAddressAtStart: string): Promise<boolean> {
   let grid = autoSpotGrids.value.find((candidate) => candidate.id === gridSnapshot.id);
   if (!grid || grid.status !== 'active') return false;
   const unchecked = Date.now() - grid.updatedAt;
@@ -8609,7 +8497,7 @@ function scheduleLimitOrderRecheck(delayMs: number = LIMIT_ORDER_RECHECK_AFTER_F
 // selected. The active wallet uses the instance already on screen; any other wallet is opened from
 // storage under its own name (the same call the wallet list uses for balances), and its payout
 // address is the same primary address a wallet gets when it is made active.
-type TradingWalletContext = { wallet: Wallet | HDWallet; address: string };
+type TradingWalletContext = { wallet: MainnetWallet | MainnetHDWallet; address: string };
 const tradingWalletCache = new Map<string, TradingWalletContext>();
 
 function forgetTradingWallet(name?: string) {
@@ -8636,7 +8524,7 @@ async function resolveTradingWallet(name: string): Promise<TradingWalletContext 
 }
 
 /** True while `wallet` is still the instance that should be trading for `name` (not deleted, renamed or swapped). */
-function isTradingWalletCurrent(name: string, wallet: Wallet | HDWallet): boolean {
+function isTradingWalletCurrent(name: string, wallet: MainnetWallet | MainnetHDWallet): boolean {
   if (document.visibilityState !== 'visible' || !getWalletMeta(name)) return false;
   if (name === activeWalletName.value) return activeWallet.value === wallet;
   return tradingWalletCache.get(name)?.wallet === wallet;
@@ -9476,24 +9364,6 @@ function formatHistoryTimestamp(timestamp?: number, blockHeight?: number): strin
   return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-function formatNotificationTime(createdAt: number): string {
-  const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-function formatNotificationDay(createdAt: number): string {
-  const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return 'Earlier';
-  const today = new Date();
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const dayDifference = Math.round((startOfToday.getTime() - startOfDate.getTime()) / 86_400_000);
-  if (dayDifference === 0) return 'Today';
-  if (dayDifference === 1) return 'Yesterday';
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
-}
-
 function explorerTx(txid: string): string {
   return explorerTxUrl(explorerId.value, customExplorer.value, txid);
 }
@@ -9974,18 +9844,38 @@ const CAULDRON_ORACLE_BASE_URL = 'https://indexer.riften.net/oracle';
 const DELPHI_BCH_USD_V2_TOKEN_ID = 'be0d0d8324e8cda41d34b85bd203ce2482256eb337a0ad0fea82c2ddd7306c88';
 /** An oracle price older than this is treated as stalled and the exchange median is used instead. */
 const CAULDRON_ORACLE_MAX_AGE_SECONDS = 6 * 60 * 60;
+const CAULDRON_ORACLE_CACHE_TTL_MS = 5 * 60_000;
+let cauldronOracleCache: { at: number; rate: number | null } | null = null;
+let cauldronOracleRequest: Promise<number | null> | null = null;
 
-async function fetchCauldronOracleBchUsd(): Promise<number | null> {
-  try {
-    const data = await fetchJsonWithTimeout(`${CAULDRON_ORACLE_BASE_URL}/delphi/closest?token_id=${DELPHI_BCH_USD_V2_TOKEN_ID}`, 6000);
-    const cents = Number(data?.oracle_price);
-    const timestamp = Number(data?.oracle_timestamp);
-    if (!Number.isFinite(cents) || cents <= 0) return null;
-    if (Number.isFinite(timestamp) && Date.now() / 1000 - timestamp > CAULDRON_ORACLE_MAX_AGE_SECONDS) return null;
-    return cents / 100;
-  } catch {
-    return null;
+function fetchCauldronOracleBchUsd(): Promise<number | null> {
+  const now = Date.now();
+  if (cauldronOracleCache && now - cauldronOracleCache.at < CAULDRON_ORACLE_CACHE_TTL_MS) {
+    return Promise.resolve(cauldronOracleCache.rate);
   }
+  if (cauldronOracleRequest) return cauldronOracleRequest;
+
+  const request = (async (): Promise<number | null> => {
+    let rate: number | null = null;
+    try {
+      const data = await fetchJsonWithTimeout(`${CAULDRON_ORACLE_BASE_URL}/delphi/closest?token_id=${DELPHI_BCH_USD_V2_TOKEN_ID}`, 6000);
+      const cents = Number(data?.oracle_price);
+      const timestamp = Number(data?.oracle_timestamp);
+      if (Number.isFinite(cents) && cents > 0
+        && !(Number.isFinite(timestamp) && Date.now() / 1000 - timestamp > CAULDRON_ORACLE_MAX_AGE_SECONDS)) {
+        rate = cents / 100;
+      }
+    } catch {
+      rate = null;
+    }
+    cauldronOracleCache = { at: Date.now(), rate };
+    return rate;
+  })();
+  cauldronOracleRequest = request;
+  void request.finally(() => {
+    if (cauldronOracleRequest === request) cauldronOracleRequest = null;
+  });
+  return request;
 }
 
 // Fallback when the oracle is unreachable or stalled: the median of several exchange tickers (plus
@@ -10034,6 +9924,10 @@ async function fetchBchUsdMedian(extra: number | null): Promise<number | null> {
   return close.length ? medianPrice(close) : median;
 }
 
+let bchUsdRateRequest: Promise<number> | null = null;
+let bchUsdRateRetryAfter = 0;
+let bchUsdRateLastError: Error | null = null;
+
 async function getBchUsdRateWithCache(force = false) {
   if (isChipnet.value) {
     bchChange24h.value = null;
@@ -10045,7 +9939,26 @@ async function getBchUsdRateWithCache(force = false) {
     bchChange24h.value = usdRateCache.value.change24h ?? null;
     return usdRateCache.value.rate;
   }
+  if (bchUsdRateRequest) return bchUsdRateRequest;
+  if (!force && bchUsdRateLastError && Date.now() < bchUsdRateRetryAfter) throw bchUsdRateLastError;
 
+  const request = loadBchUsdRate(now);
+  bchUsdRateRequest = request;
+  try {
+    const rate = await request;
+    bchUsdRateLastError = null;
+    bchUsdRateRetryAfter = 0;
+    return rate;
+  } catch (error) {
+    bchUsdRateLastError = error instanceof Error ? error : new Error('Could not load BCH/USD rate');
+    bchUsdRateRetryAfter = Date.now() + 30_000;
+    throw bchUsdRateLastError;
+  } finally {
+    if (bchUsdRateRequest === request) bchUsdRateRequest = null;
+  }
+}
+
+async function loadBchUsdRate(now: number): Promise<number> {
   try {
     // CoinPaprika still supplies the 24h change and is one of the median's inputs.
     let paprikaRate: number | null = null;
@@ -10059,9 +9972,7 @@ async function getBchUsdRateWithCache(force = false) {
       // the exchange tickers below can still answer
     }
     const nextRate = (await fetchCauldronOracleBchUsd()) ?? (await fetchBchUsdMedian(paprikaRate));
-    if (nextRate === null || Number.isNaN(nextRate)) {
-      throw new Error('Invalid BCH/USD rate');
-    }
+    if (nextRate === null || Number.isNaN(nextRate)) throw new Error('Invalid BCH/USD rate');
 
     usdRateCache.value = { rate: nextRate, updatedAt: now, change24h: nextChange };
     bchChange24h.value = nextChange;
@@ -10341,12 +10252,8 @@ function resolveMetadataIconUri(candidate?: string): string | undefined {
   if (value.startsWith('//')) {
     return `https:${value}`;
   }
-  if (value.startsWith('ipfs://')) {
-    return `${IPFS_GATEWAY}${value.slice('ipfs://'.length)}`;
-  }
-  if (value.startsWith('/ipfs/')) {
-    return `${IPFS_GATEWAY}${value.slice('/ipfs/'.length)}`;
-  }
+  const ipfsUri = resolveIpfsImageUri(value);
+  if (ipfsUri) return ipfsUri;
   if (value.startsWith('http://') || value.startsWith('https://')) {
     return value;
   }
@@ -10365,16 +10272,17 @@ function onAssetIconError(evt: Event, assetKey: string, assetIconUri?: string) {
   // If the uri looks like an IPFS gateway URL, attempt rotate through fallbacks
   try {
     if (assetIconUri) {
-      const matched = IPFS_GATEWAYS_LIST.findIndex((g) => assetIconUri.startsWith(g));
+      const gateways = getIpfsGateways();
+      const currentSrc = img?.src ?? assetIconUri;
+      const matched = gateways.findIndex((g) => currentSrc.startsWith(g));
       // If it matched a known gateway, or contains '/ipfs/' path, try alternatives
-      if (matched >= 0 || assetIconUri.includes('/ipfs/')) {
+      if (matched >= 0 || currentSrc.includes('/ipfs/')) {
         const originalHash = assetIconUri.includes('/ipfs/')
           ? assetIconUri.split('/ipfs/').pop() ?? ''
           : assetIconUri;
-        const currentTry = Number(img?.dataset?.gatewayTryIndex ?? 0);
-        const nextTry = currentTry + 1;
-        if (nextTry < IPFS_GATEWAYS_LIST.length) {
-          const nextSrc = `${IPFS_GATEWAYS_LIST[nextTry]}${originalHash}`;
+        const nextTry = matched >= 0 ? matched + 1 : Number(img?.dataset?.gatewayTryIndex ?? 0) + 1;
+        if (nextTry < gateways.length) {
+          const nextSrc = `${gateways[nextTry]}${originalHash}`;
           if (img) {
             img.dataset.gatewayTryIndex = String(nextTry);
             img.src = nextSrc;
@@ -10654,7 +10562,69 @@ function setFontPreference(preference: 'manrope' | 'system') {
   }
 }
 
+function onIpfsGatewayChange(gateway: string) {
+  if (gateway === 'custom') {
+    customIpfsGatewaySelected.value = true;
+    return;
+  }
+
+  customIpfsGatewaySelected.value = false;
+  applyPreferredIpfsGateway(gateway);
+}
+
+function applyPreferredIpfsGateway(gateway: string) {
+  if (!setPreferredIpfsGateway(gateway)) {
+    status.value = 'Choose a supported IPFS gateway';
+    return;
+  }
+
+  const selectedGateway = preferredIpfsGateway.value;
+  try {
+    localStorage.setItem(IPFS_GATEWAY_STORAGE_KEY, selectedGateway);
+  } catch {
+    status.value = 'IPFS gateway applies for this session, but could not be saved in this browser';
+  }
+
+  const rebaseIcon = (uri?: string) => uri ? resolveIpfsImageUri(uri, selectedGateway) ?? uri : undefined;
+  tokenNameCache.value = Object.fromEntries(Object.entries(tokenNameCache.value).map(([category, metadata]) => [
+    category,
+    { ...metadata, ...(metadata.iconUri ? { iconUri: rebaseIcon(metadata.iconUri) } : {}) },
+  ]));
+  tokenList.value = tokenList.value.map((token) => ({ ...token, iconUri: rebaseIcon(token.iconUri) }));
+  persistTokenNameCache();
+}
+
+function useCustomIpfsGateway() {
+  const gateway = normalizeIpfsGateway(customIpfsGatewayInput.value);
+  if (!gateway) {
+    status.value = 'Use an HTTPS gateway URL ending in /ipfs/ without credentials or query parameters';
+    return;
+  }
+
+  customIpfsGatewayInput.value = gateway;
+  try {
+    localStorage.setItem(IPFS_CUSTOM_GATEWAY_STORAGE_KEY, gateway);
+  } catch {
+    status.value = 'Custom gateway applies for this session, but could not be saved in this browser';
+  }
+  applyPreferredIpfsGateway(gateway);
+}
+
 function loadPersistedClientCaches() {
+  try {
+    const savedGateway = localStorage.getItem(IPFS_GATEWAY_STORAGE_KEY);
+    if (savedGateway) setPreferredIpfsGateway(savedGateway);
+    const savedCustomGateway = localStorage.getItem(IPFS_CUSTOM_GATEWAY_STORAGE_KEY);
+    const normalizedCustomGateway = savedCustomGateway ? normalizeIpfsGateway(savedCustomGateway) : undefined;
+    if (normalizedCustomGateway) customIpfsGatewayInput.value = normalizedCustomGateway;
+    if (!IPFS_GATEWAYS.includes(preferredIpfsGateway.value)) {
+      customIpfsGatewayInput.value = preferredIpfsGateway.value;
+    }
+  } catch {
+    setPreferredIpfsGateway(DEFAULT_IPFS_GATEWAY);
+    customIpfsGatewayInput.value = '';
+  }
+
   try {
     theme.value = localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
   } catch {
@@ -10672,7 +10642,10 @@ function loadPersistedClientCaches() {
     if (rawTokenCache) {
       const parsed = JSON.parse(rawTokenCache) as Record<string, TokenMetadata>;
       if (parsed && typeof parsed === 'object') {
-        tokenNameCache.value = parsed;
+        tokenNameCache.value = Object.fromEntries(Object.entries(parsed).map(([category, metadata]) => [
+          category,
+          { ...metadata, ...(metadata.iconUri ? { iconUri: resolveIpfsImageUri(metadata.iconUri) ?? metadata.iconUri } : {}) },
+        ]));
       }
     }
   } catch {
@@ -10737,48 +10710,7 @@ function loadPersistedClientCaches() {
     favoriteTokenCategories.value = {};
   }
 
-  try {
-    const rawNotificationSettings = localStorage.getItem(NOTIFICATION_SETTINGS_STORAGE_KEY);
-    if (rawNotificationSettings) {
-      const parsed = JSON.parse(rawNotificationSettings) as Partial<Record<NotificationSettingKey, boolean>>;
-      notificationSettings.value = {
-        sendFunds: parsed.sendFunds !== false,
-        receiveFunds: parsed.receiveFunds !== false,
-        walletConnectApproval: parsed.walletConnectApproval !== false,
-        tradingActivity: parsed.tradingActivity !== false,
-      };
-    }
-  } catch {
-    notificationSettings.value = {
-      sendFunds: true,
-      receiveFunds: true,
-      walletConnectApproval: true,
-      tradingActivity: true,
-    };
-  }
-
-  try {
-    const rawNotificationEvents = localStorage.getItem(NOTIFICATION_EVENTS_STORAGE_KEY);
-    if (rawNotificationEvents) {
-      const parsed = JSON.parse(rawNotificationEvents) as NotificationEventItem[];
-      if (Array.isArray(parsed)) {
-        notificationEvents.value = parsed
-          .filter((eventItem) =>
-            eventItem &&
-            typeof eventItem.id === 'string' &&
-            (eventItem.type === 'sendFunds' || eventItem.type === 'receiveFunds' || eventItem.type === 'walletConnectApproval' || eventItem.type === 'tradingActivity') &&
-            typeof eventItem.label === 'string' &&
-            typeof eventItem.message === 'string' &&
-            typeof eventItem.icon === 'string' &&
-            typeof eventItem.createdAt === 'number' &&
-            typeof eventItem.read === 'boolean',
-          )
-          .slice(0, 60);
-      }
-    }
-  } catch {
-    notificationEvents.value = [];
-  }
+  loadNotificationEvents();
 }
 
 function resetNotificationBalanceBaseline() {
@@ -11063,6 +10995,7 @@ function getWalletDerivationString(wallet: ActiveWallet): string {
 
 // Converts a plain CashAddress ("bitcoincash:q...") into its token-aware twin ("bitcoincash:z...").
 function toTokenAwareAddress(address: string): string | null {
+  if (!walletLibrariesReady.value) return null;
   const decoded = cashAddressToLockingBytecode(address);
   if (typeof decoded === 'string') return null;
   const prefix = address.includes(':') ? address.split(':')[0] : 'bitcoincash';
@@ -11823,6 +11756,7 @@ async function announce(message: string) {
 }
 
 async function passesDuplicateCheck(candidate: ImportCandidate): Promise<boolean> {
+  const { checkImportCandidate, readExistingFingerprints } = await import('./lib/duplicateWallet');
   const { index: existing, unreadable } = await readExistingFingerprints(wallets.value);
   if (unreadable.length > 0) {
     // Never guess: an unreadable wallet could be the duplicate.
@@ -12076,7 +12010,7 @@ async function consolidateScannedPath(result: DerivationScanResult): Promise<Con
   }
 
   const seed = activeSeedPhrase.value.trim().replace(/\s+/g, ' ');
-  let source: Wallet | TestNetWallet | undefined;
+  let source: MainnetWallet | MainnetTestNetWallet | undefined;
   try {
     source = await walletAtDerivationPath(seed, result.full);
 
@@ -12598,146 +12532,11 @@ function getWalletConnectNamespaces() {
   };
 }
 
-function dequeueWcConnectionProposal(id: number) {
-  pendingWcConnectionProposals.value = pendingWcConnectionProposals.value.filter((item) => item.id !== id);
-}
-
-async function approvePendingWcConnectionProposal() {
-  if (!walletKit.value || !pendingWcConnectionProposal.value || isHandlingWcConnectionProposal.value) return;
-  isHandlingWcConnectionProposal.value = true;
-  const proposal = pendingWcConnectionProposal.value;
-  try {
-    const namespaces = getWalletConnectNamespaces();
-    await walletKit.value.approveSession({ id: proposal.id, namespaces });
-    recordWcDapp({ name: proposal.appName, url: proposal.appUrl, icon: proposal.appIcon }, activeWalletName.value);
-    dequeueWcConnectionProposal(proposal.id);
-    refreshSessionMap();
-    status.value = `WalletConnect approved for ${proposal.appName}`;
-  } catch (error) {
-    status.value = error instanceof Error ? error.message : 'Failed to approve WalletConnect connection';
-  } finally {
-    isHandlingWcConnectionProposal.value = false;
-  }
-}
-
-async function rejectPendingWcConnectionProposal() {
-  if (!walletKit.value || !pendingWcConnectionProposal.value || isHandlingWcConnectionProposal.value) return;
-  isHandlingWcConnectionProposal.value = true;
-  const proposal = pendingWcConnectionProposal.value;
-  try {
-    await walletKit.value.rejectSession({
-      id: proposal.id,
-      reason: { code: 5000, message: 'User rejected connection.' },
-    });
-    dequeueWcConnectionProposal(proposal.id);
-    status.value = `WalletConnect connection rejected for ${proposal.appName}`;
-  } finally {
-    isHandlingWcConnectionProposal.value = false;
-  }
-}
-
 // --- Recent dApps -------------------------------------------------------------------------------
 // WalletConnect sessions stay alive while idle, but they follow whichever wallet is active. Purze keeps a
 // small history of the dApps you use, with the wallet each one last worked with, so you can see them,
 // jump back to the right wallet, and open the dApp again. A dApp can only be (re)connected from its own
 // side: switching here rebinds the live session; if the dApp dropped it, connect again from the dApp.
-type WcDappHistoryEntry = { name: string; url: string; icon?: string; wallet: string; lastUsed: number };
-const WC_DAPP_HISTORY_STORAGE_KEY = 'purze.wcDappHistory.v1';
-const WC_DAPP_HISTORY_MAX = 20;
-
-function safeHttpUrl(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '';
-  } catch {
-    return '';
-  }
-}
-
-const wcDappHistory = useLocalStorage<Record<string, WcDappHistoryEntry>>(WC_DAPP_HISTORY_STORAGE_KEY, {}, {
-  serializer: {
-    read: (raw) => {
-      try {
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-        const result: Record<string, WcDappHistoryEntry> = {};
-        for (const [host, entry] of Object.entries(parsed as Record<string, Partial<WcDappHistoryEntry>>)) {
-          const url = safeHttpUrl(entry?.url);
-          if (!url || typeof entry.name !== 'string' || typeof entry.wallet !== 'string' || typeof entry.lastUsed !== 'number') continue;
-          result[host] = { name: entry.name.slice(0, 80), url, icon: safeHttpUrl(entry.icon) || undefined, wallet: entry.wallet, lastUsed: entry.lastUsed };
-        }
-        return result;
-      } catch {
-        return {};
-      }
-    },
-    write: (value) => JSON.stringify(value),
-  },
-});
-
-function recordWcDapp(info: { name?: string; url?: string; icon?: string }, wallet: string) {
-  const url = safeHttpUrl(info.url);
-  if (!url || !wallet) return;
-  const host = getDisplayHost(url);
-  const next = { ...wcDappHistory.value, [host]: { name: (info.name || host).slice(0, 80), url, icon: safeHttpUrl(info.icon) || wcDappHistory.value[host]?.icon, wallet, lastUsed: Date.now() } };
-  const kept = Object.entries(next).sort((a, b) => b[1].lastUsed - a[1].lastUsed).slice(0, WC_DAPP_HISTORY_MAX);
-  wcDappHistory.value = Object.fromEntries(kept);
-}
-
-function lastWalletForDapp(peerUrl?: string): string {
-  const entry = wcDappHistory.value[getDisplayHost(peerUrl)];
-  return entry && walletNames.value.includes(entry.wallet) ? entry.wallet : '';
-}
-
-/** A wallet was renamed (newName) or removed (null): keep the history pointing at real wallets. */
-function moveWcDappHistoryWallet(oldName: string, newName: string | null) {
-  const entries = Object.entries(wcDappHistory.value);
-  if (!entries.some(([, entry]) => entry.wallet === oldName)) return;
-  wcDappHistory.value = Object.fromEntries(entries.map(([host, entry]) => [host, entry.wallet === oldName ? { ...entry, wallet: newName ?? '' } : entry]));
-}
-
-const wcRecentDapps = computed(() =>
-  Object.entries(wcDappHistory.value)
-    .map(([host, entry]) => ({
-      host,
-      name: entry.name,
-      url: entry.url,
-      icon: entry.icon,
-      wallet: walletNames.value.includes(entry.wallet) ? entry.wallet : '',
-      lastUsed: entry.lastUsed,
-      connected: wcSessionViews.value.some((session) => session.host === host),
-    }))
-    .sort((a, b) => b.lastUsed - a.lastUsed),
-);
-
-function wcRecentWhenText(timestamp: number): string {
-  const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000));
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return `${Math.round(hours / 24)} d ago`;
-}
-
-async function useWalletForDapp(host: string, walletName: string) {
-  if (!walletNames.value.includes(walletName)) return;
-  if (walletName !== activeWalletName.value) {
-    try {
-      await onActiveWalletChange(walletName);
-    } catch (error) {
-      status.value = error instanceof Error ? error.message : 'Could not switch wallet';
-      return;
-    }
-  }
-  const entry = wcDappHistory.value[host];
-  if (entry) wcDappHistory.value = { ...wcDappHistory.value, [host]: { ...entry, wallet: walletName } };
-  const live = wcSessionViews.value.some((session) => session.host === host);
-  status.value = live
-    ? `${entry?.name ?? host} now uses ${walletName}. If it still shows the old address, refresh the dApp.`
-    : `Switched to ${walletName}. ${entry?.name ?? host} is not connected, so connect again from the dApp.`;
-}
-
 // Sessions expire after about a week unless extended. Do it whenever the app opens so idle connections last.
 async function extendWalletConnectSessions() {
   const kit = walletKit.value;
@@ -12770,16 +12569,6 @@ function refreshSessionMap() {
   }
 
   wcSessions.value = result;
-}
-
-function getDisplayHost(url?: string): string {
-  if (!url) return 'Unknown origin';
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname || url;
-  } catch {
-    return url;
-  }
 }
 
 // Re-binds every live WalletConnect session to the address selected on the Dashboard.
@@ -12880,40 +12669,14 @@ async function initWalletConnect() {
 
     instance.on('session_proposal', async (proposal) => {
       const proposer = proposal.params.proposer.metadata;
-      const appName = proposer?.name || 'Unknown dApp';
-      const appUrl = proposer?.url || 'Unknown origin';
-      const appIcon = proposer?.icons?.[0];
-
-      if (!activeWallet.value || !walletAddress.value) {
-        await instance.rejectSession({
-          id: proposal.id,
-          reason: { code: 5000, message: 'No active wallet selected.' },
-        });
-        status.value = `WalletConnect rejected for ${appName}: no active wallet selected`;
-        return;
-      }
-
-      // Cap the queue so a burst of proposals (e.g. a malicious/broken dApp) can't be used
-      // to spam unbounded pending approvals into memory.
-      const MAX_PENDING_WC_PROPOSALS = 5;
-      if (pendingWcConnectionProposals.value.length >= MAX_PENDING_WC_PROPOSALS) {
-        await instance.rejectSession({
-          id: proposal.id,
-          reason: { code: 5000, message: 'Too many pending connection approvals.' },
-        });
-        status.value = `WalletConnect request from ${appName} was rejected: too many pending approvals`;
-        return;
-      }
-
-      // Multiple dApps can each have their own connection proposal queued for review;
-      // approving/pairing one does not affect another dApp's existing sessions or proposals.
-      pendingWcConnectionProposals.value = [
-        ...pendingWcConnectionProposals.value,
-        { id: proposal.id, appName, appUrl, appIcon },
-      ];
-      pushNotification('walletConnectApproval', `${appName} wants to connect to your wallet.`);
-      wcReviewOpen.value = true;
-      status.value = `Connection approval required for ${appName}`;
+      await receiveWcConnectionProposal({
+        id: proposal.id,
+        appName: proposer?.name || 'Unknown dApp',
+        appUrl: proposer?.url || 'Unknown origin',
+        appIcon: proposer?.icons?.[0],
+      }, async (id, message) => {
+        await instance.rejectSession({ id, reason: { code: 5000, message } });
+      });
     });
 
     instance.on('session_request', (event) => {
@@ -13030,7 +12793,7 @@ const wcManualEl = ref<HTMLDetailsElement | null>(null);
 async function onBrowseConnect(dapp: Dapp) {
   connectProtocol.value = dapp.connectType === 'WizardConnect' ? 'wizardconnect' : 'walletconnect';
   await nextTick();
-  wizardInputRef.value?.openManual();
+  wizardInputRef.value?.openManual?.();
   if (wcManualEl.value) wcManualEl.value.open = true;
 }
 
@@ -13350,6 +13113,52 @@ const wcSessionViews = computed<WcSessionView[]>(() =>
     };
   }),
 );
+const {
+  wcDappHistory,
+  wcRecentDapps,
+  recordWcDapp,
+  lastWalletForDapp,
+  moveWcDappHistoryWallet,
+  wcRecentWhenText,
+  useWalletForDapp,
+} = useWcDappHistory({
+  walletNames,
+  sessions: wcSessionViews,
+  activeWalletName,
+  switchWallet: onActiveWalletChange,
+  setStatus: (message) => { status.value = message; },
+});
+const {
+  pendingWcConnectionProposal,
+  pendingWcConnectionProposalCount,
+  hasPendingWcConnectionProposal,
+  isHandlingWcConnectionProposal,
+  receiveProposal: receiveWcConnectionProposal,
+  approvePendingWcConnectionProposal,
+  rejectPendingWcConnectionProposal,
+} = useWcConnectionProposals({
+  isReady: () => !!walletKit.value,
+  hasActiveWallet: () => !!activeWallet.value && !!walletAddress.value,
+  approveProposal: async (proposal) => {
+    const kit = walletKit.value;
+    if (!kit) throw new Error('WalletConnect is not initialized');
+    await kit.approveSession({ id: proposal.id, namespaces: getWalletConnectNamespaces() });
+  },
+  rejectProposal: async (id, message) => {
+    const kit = walletKit.value;
+    if (!kit) throw new Error('WalletConnect is not initialized');
+    await kit.rejectSession({ id, reason: { code: 5000, message } });
+  },
+  onApproved: (proposal) => {
+    recordWcDapp({ name: proposal.appName, url: proposal.appUrl, icon: proposal.appIcon }, activeWalletName.value);
+    refreshSessionMap();
+  },
+  onQueued: (proposal) => {
+    pushNotification('walletConnectApproval', `${proposal.appName} wants to connect to your wallet.`);
+    wcReviewOpen.value = true;
+  },
+  setStatus: (message) => { status.value = message; },
+});
 const cauldronSession = computed(() => wcSessionViews.value.find((session) => session.isCauldron) ?? null);
 // ---------------------------------------------------------------------------
 // Cauldron tab: read-only detection of the wallet's Cauldron liquidity pools
@@ -13493,8 +13302,7 @@ async function loadWalletCauldronEntry(walletName: string, force = false) {
     const sats = totalValueSats(pools);
     if (failedOwners.length === 0) walletCauldronCache.set(cacheKey, { at: Date.now(), sats, poolCount: pools.length });
     setEntry({ sats, poolCount: pools.length, loading: false });
-  } catch (error) {
-    console.error(`Cauldron scan failed for ${walletName}:`, error);
+  } catch {
     setEntry({ sats: previous?.sats ?? 0n, poolCount: previous?.poolCount ?? 0, loading: false, error: true });
   }
 }
@@ -13931,24 +13739,7 @@ function applySettingsMode() {
   enableNftMinting.value = simple ? false : readBoolPref(NFT_MINTING_STORAGE_KEY, false);
   explorerId.value = simple ? DEFAULT_EXPLORER_ID : readSavedExplorerId();
 
-  let nextNotifications = { sendFunds: true, receiveFunds: true, walletConnectApproval: true, tradingActivity: true };
-  if (!simple) {
-    try {
-      const raw = localStorage.getItem(NOTIFICATION_SETTINGS_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<Record<NotificationSettingKey, boolean>>;
-        nextNotifications = {
-          sendFunds: parsed.sendFunds !== false,
-          receiveFunds: parsed.receiveFunds !== false,
-          walletConnectApproval: parsed.walletConnectApproval !== false,
-          tradingActivity: parsed.tradingActivity !== false,
-        };
-      }
-    } catch {
-      // Keep the defaults.
-    }
-  }
-  notificationSettings.value = nextNotifications;
+  applyNotificationMode(!simple);
 
   const cauldronWasOn = showCauldronTab.value;
   const cauldronNext = simple ? false : readBoolPref(SHOW_CAULDRON_TAB_STORAGE_KEY, true);
@@ -14812,6 +14603,13 @@ onMounted(async () => {
   } catch {
     // Opens on the Dashboard instead.
   }
+  try {
+    await ensureWalletLibraries();
+  } catch (error) {
+    console.error('Wallet library initialization failed', error);
+    status.value = 'Failed to initialize wallet services';
+    return;
+  }
   loadWallets();
 
   // Show the wallet first. WalletConnect (a large chunk plus a relay connection) starts afterwards
@@ -14880,10 +14678,6 @@ watch([fiatCurrency, usdBalance], async ([currency, usd]) => {
   fiatBalance.value = usd * usdToFiatRate.value;
 });
 
-watch(notificationEvents, () => {
-  persistNotificationEvents();
-}, { deep: true });
-
 onBeforeUnmount(() => {
   disposeSheetBehavior?.();
   disposeSheetBehavior = null;
@@ -14928,8 +14722,12 @@ onBeforeUnmount(() => {
     <section v-if="activeScreen === 'dashboard'" class="screen" aria-label="Dashboard">
       <header class="app-header">
         <div class="brand">
-          <img src="/brand-icon.png?v=3" alt="" class="brand-logo" width="36" height="36" />
-          <h1 class="brand-title"><span class="sr-only">Purze Wallet</span><span class="brand-wordmark" aria-hidden="true"></span></h1>
+          <h1 class="brand-title" aria-label="Purze Wallet">
+            <button type="button" class="brand-about-button" aria-label="About Purze Wallet" aria-haspopup="dialog" @click="openAboutModal">
+              <img src="/brand-icon.png?v=3" alt="" class="brand-logo" width="36" height="36" />
+              <span class="brand-wordmark" aria-hidden="true"></span>
+            </button>
+          </h1>
           <span class="beta-badge" :title="`Version v${APP_VERSION}`" :aria-label="APP_PRERELEASE_LABEL ? `${APP_PRERELEASE_LABEL} release, version ${APP_VERSION}` : `Version ${APP_VERSION}`">
             <span v-if="APP_PRERELEASE_LABEL" class="beta-badge-tag">{{ APP_PRERELEASE_LABEL }}</span>
             <span class="beta-badge-version">v{{ APP_VERSION_CORE }}</span>
@@ -15948,6 +15746,41 @@ onBeforeUnmount(() => {
             <p v-if="!customTxValid" class="hint hint-warn">Use an https:// link that contains {txid}.</p>
           </div>
           <p class="hint">{address} and {txid} are replaced when you open a link. A link that isn't valid falls back to SalemKode Explorer.</p>
+        </div>
+      </section>
+
+      <h2 class="section-title">IPFS gateway</h2>
+      <section class="card group-card has-menu" aria-label="IPFS gateway">
+        <div class="setting-row is-static setting-row-stack">
+          <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'globe']" /></span>
+          <span class="setting-main">
+            <span class="setting-title">Preferred gateway</span>
+            <span class="setting-sub">Used first for token and collectible images</span>
+          </span>
+          <label class="sr-only" for="ipfs-gateway-select">Preferred IPFS gateway</label>
+          <UiSelect
+            class="compact-select setting-seg"
+            id="ipfs-gateway-select"
+            :model-value="ipfsGatewaySelection"
+            :options="ipfsGatewayOptions"
+            @update:modelValue="onIpfsGatewayChange"
+          />
+          <p class="setting-sub setting-note">If it fails, Purze tries the other gateways. The selected gateway can see your IP address and image requests.</p>
+          <div v-if="ipfsGatewaySelection === 'custom'" class="field setting-note">
+            <label for="custom-ipfs-gateway">Custom IPFS URL</label>
+            <input
+              id="custom-ipfs-gateway"
+              v-model="customIpfsGatewayInput"
+              type="url"
+              inputmode="url"
+              autocomplete="url"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="https://gateway.example.com/ipfs/"
+            />
+            <button type="button" class="btn btn-small btn-ghost" @click="useCustomIpfsGateway">Use custom gateway</button>
+            <p class="setting-sub">HTTPS gateway URLs ending in /ipfs/ are supported. Credentials and query parameters are not accepted.</p>
+          </div>
         </div>
       </section>
 
@@ -17359,7 +17192,14 @@ onBeforeUnmount(() => {
         </div>
         <div class="sheet-body">
           <p v-if="!activeWallet" class="hint">Select a wallet to see its fund allocation.</p>
-          <WalletAllocationChart v-else :wallet-name="activeWalletName || 'this wallet'" :entries="walletAllocationEntries" :value-weighted="walletAllocationUsesValueWeighting" />
+          <template v-else>
+            <p v-if="isLoadingTokenPrices" class="hint" role="status">Loading Riften token prices…</p>
+            <p v-else-if="visibleTokenPriceFailureCount" class="hint" role="alert">
+              {{ visibleTokenPriceFailureCount }} Riften token price{{ visibleTokenPriceFailureCount === 1 ? '' : 's' }} could not be loaded.
+              <button type="button" class="link-btn" @click="loadTokenPrices(true)">Retry</button>
+            </p>
+            <WalletAllocationChart :wallet-name="activeWalletName || 'this wallet'" :entries="walletAllocationEntries" :value-weighted="walletAllocationUsesValueWeighting" />
+          </template>
         </div>
       </div>
     </div>
@@ -17854,7 +17694,8 @@ onBeforeUnmount(() => {
                                 <summary>Show all {{ group.times.length }} timestamps</summary>
                                 <span v-for="(time, i) in group.times" :key="i" class="failed-stamp">{{ formatAutoSpotGridTradeTime(time) }}</span>
                               </details>
-                              <span v-else class="failed-stamp">{{ formatAutoSpotGridTradeTime(group.times[0]) }}</span>
+                              <span v-else-if="group.times.length === 1" class="failed-stamp">{{ formatAutoSpotGridTradeTime(group.times[0]) }}</span>
+                              <span v-else class="failed-stamp">Time unavailable</span>
                             </li>
                           </ul>
                           <button type="button" class="failed-copy" @click="copyFailedLog(entry.id, entry.attempts)">

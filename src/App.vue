@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import DappBrowser from './components/DappBrowser.vue';
+import AppLock from './components/AppLock.vue';
+import { lock, requireAuth } from './lib/appLock';
+import LockSettings from './components/LockSettings.vue';
+import ElectrumSettings from './components/ElectrumSettings.vue';
+import { serverList } from './lib/electrumServers';
 import type { Dapp } from './types/dapp';
 import { refDebounced, useLocalStorage, watchDebounced } from '@vueuse/core';
 import { fuzzyIncludes } from './lib/fuzzyMatch';
@@ -427,6 +432,13 @@ const importWalletType = ref<WalletKind>('single');
 const derivationPathType = ref<DerivationPathType>('standard');
 const customDerivationPath = ref('');
 const showSeedPhrase = ref(false);
+watch(() => lock.locked, (locked) => { if (locked) showSeedPhrase.value = false; });
+async function toggleSeedPhrase() {
+  if (showSeedPhrase.value) { showSeedPhrase.value = false; return; }
+  const wallet = activeWallet.value;
+  // Only reveal if the same wallet is still selected after the check.
+  if ((await requireAuth()) && activeWallet.value === wallet) showSeedPhrase.value = true;
+}
 const derivationScanResults = ref<DerivationScanResult[]>([]);
 const isScanningDerivations = ref(false);
 const derivationScanMessage = ref('');
@@ -613,6 +625,17 @@ const tokenDetailLoading = ref(false);
 const tokenDetailError = ref('');
 const limitOrders = ref<LimitOrder[]>([]);
 const autoSpotGrids = ref<AutoSpotGrid[]>([]);
+// Read-only summary shown on the lock screen: no addresses or balances.
+const lockJobs = computed(() => [
+  ...autoSpotGrids.value.filter((grid) => !isAutoSpotGridFinished(grid)).map((grid) => ({
+    id: `g-${grid.id}`, title: `${grid.displayName || grid.symbol} grid`, status: autoSpotGridStatusLabel(grid),
+    detail: `${grid.walletName} · ${grid.trades.length} trades`,
+  })),
+  ...limitOrders.value.filter(isLimitOrderRunning).map((order) => ({
+    id: `o-${order.id}`, title: `${order.side} ${order.displayName || order.symbol}`, status: order.status,
+    detail: `${order.walletName} · limit ${order.limitPriceBch} BCH`, note: order.message,
+  })),
+]);
 const limitOrderAsset = ref<AssetItem | null>(null);
 // "Orders & grids" shortcut: pick any token listed on Cauldron, not only ones this wallet holds.
 const ordersPickerQuery = ref('');
@@ -937,16 +960,8 @@ Config.DefaultParentDerivationPath = DERIVATION_PATHS.standard.parent;
 // websocket handshake, every wallet call fails with an ERR_CONNECTION_REFUSED
 // style error. Giving it a list of known-good public servers instead lets it
 // fall back to the next one automatically, the same way Cashonize does.
-DefaultProvider.servers.mainnet = [
-  'wss://bch.imaginary.cash:50004',
-  'wss://blackie.c3-soft.com:50004',
-  'wss://fulcrum.jettscythe.xyz:50004',
-  'wss://cashnode.bch.ninja:50004',
-];
-DefaultProvider.servers.testnet = [
-  'wss://chipnet.imaginary.cash:50004',
-  'wss://chipnet.bch.ninja:50004',
-];
+DefaultProvider.servers.mainnet = serverList('mainnet');
+DefaultProvider.servers.testnet = serverList('testnet');
 
 /** HD wallet class for the selected network (used for seed scans / consolidation too). */
 function hdWalletClass(): typeof HDWallet {
@@ -11594,7 +11609,8 @@ async function openWalletManagerAction(walletName: string, action: 'backup' | 'd
   activeOverlayScreen.value = 'manage-wallet';
   managerMode.value = action;
   manageShortcutView.value = action === 'backup' ? 'backup' : shortcut;
-  showSeedPhrase.value = action === 'backup';
+  showSeedPhrase.value = false;
+  if (action === 'backup') void toggleSeedPhrase();
   manageModalMode.value = action === 'backup' ? 'backup' : 'derivation';
   void loadManageWalletDetails(walletName);
   if (action === 'derivation') {
@@ -14891,6 +14907,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <AppLock :jobs="lockJobs" :theme="theme" :mode="settingsMode" />
   <main class="app-shell" :data-theme="theme" :data-mode="settingsMode" :data-font="fontPreference" :class="{ 'amounts-hidden': walletFiguresHidden }">
     <!-- ===================================================================
          SCREEN 1 - DASHBOARD
@@ -15893,6 +15910,10 @@ onBeforeUnmount(() => {
           <FontAwesomeIcon :icon="['fas', 'arrow-up-right-from-square']" class="setting-chevron" />
         </a>
               </section>
+
+      <LockSettings />
+
+      <ElectrumSettings :network="isChipnet ? 'testnet' : 'mainnet'" />
 
       <h2 class="section-title">Block explorer</h2>
       <section class="card group-card has-menu" aria-label="Block explorer">
@@ -18607,9 +18628,10 @@ onBeforeUnmount(() => {
 
         <div class="sheet-body" v-else>
           <p class="hint">Reveal and save this recovery phrase securely offline.</p>
-          <button type="button" class="btn btn-ghost btn-block" @click="showSeedPhrase = !showSeedPhrase">
+          <button type="button" class="btn btn-ghost btn-block" @click="toggleSeedPhrase">
             <FontAwesomeIcon :icon="['fas', showSeedPhrase ? 'eye-slash' : 'eye']" /> {{ showSeedPhrase ? 'Hide recovery phrase' : 'Show recovery phrase' }}
           </button>
+          <p v-if="!lock.saved" class="hint hint-warn">Turn on App lock in settings to protect this with a PIN or fingerprint.</p>
           <p v-if="showSeedPhrase && activeSeedPhrase" class="seed-phrase mono">{{ activeSeedPhrase }}</p>
           <p v-if="showSeedPhrase && !activeSeedPhrase" class="hint">A recovery phrase isn't available for this wallet.</p>
         </div>

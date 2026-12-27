@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import UiSelect from './UiSelect.vue';
-import { biometricSupported, checkPin, disableLock, enableBiometric, forgetBiometric, lock, setMinutes, setPin } from '../lib/appLock';
+import { biometricSupported, checkPin, disableLock, enableBiometric, forgetBiometric, lock, lockNow, setMinutes, setPin } from '../lib/appLock';
 
 const current = ref('');
 const next = ref('');
@@ -62,10 +62,11 @@ async function run(action: 'save' | 'off' | 'bio') {
         <UiSelect class="compact-select idle" id="lock-idle" :model-value="String(lock.saved.minutes)" :options="idleOptions" @update:modelValue="(v: string) => setMinutes(Number(v))" />
       </div>
       <div class="pane actions">
-        <button type="button" class="btn btn-primary" @click="lock.locked = true">Lock now</button>
+        <button type="button" class="btn btn-primary" @click="lockNow">Lock now</button>
         <button type="button" class="btn btn-danger" @click="run('off')">Turn off lock</button>
       </div>
     </template>
+    <p class="hint note">Protects against casual access. It does not encrypt your wallet.</p>
   </section>
 </template>
 
@@ -73,4 +74,5 @@ async function run(action: 'save' | 'off' | 'bio') {
 .pane { display: grid; gap: 10px; padding: 12px 14px; }
 .actions { grid-template-columns: 1fr 1fr; }
 .idle { width: 110px; }
+.note { margin: 0; padding: 0 14px 12px; }
 </style>

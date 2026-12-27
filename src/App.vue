@@ -911,8 +911,21 @@ function loadNostrBackupPref() {
   }
 }
 
-function onNostrBackupToggle(event: Event) {
-  const enabled = (event.target as HTMLInputElement).checked;
+// Backup and restore touch every wallet, so they ask for the PIN or fingerprint when the lock is on.
+async function guardedNostrBackup() {
+  if (await requireAuth()) openNostrBackup();
+}
+async function guardedNostrRestore() {
+  if (await requireAuth()) openNostrRestore();
+}
+
+async function onNostrBackupToggle(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const enabled = input.checked;
+  if (!(await requireAuth())) {
+    input.checked = !enabled;
+    return;
+  }
   showNostrBackup.value = enabled;
   try {
     localStorage.setItem(SHOW_NOSTR_BACKUP_STORAGE_KEY, String(enabled));
@@ -15018,7 +15031,7 @@ onBeforeUnmount(() => {
           <FontAwesomeIcon :icon="['fas', wallets.length > 0 ? 'wallet' : 'plus']" />
           {{ wallets.length > 0 ? 'Choose wallet' : 'Create or import' }}
         </button>
-        <button v-if="wallets.length === 0 && showNostrBackup" type="button" class="btn btn-ghost" @click="openNostrRestore">
+        <button v-if="wallets.length === 0 && showNostrBackup" type="button" class="btn btn-ghost" @click="guardedNostrRestore">
           <FontAwesomeIcon :icon="['fas', 'cloud-arrow-down']" /> Restore from Nostr
         </button>
       </section>
@@ -16028,7 +16041,7 @@ onBeforeUnmount(() => {
             <span class="sr-only">Show Nostr backup options</span>
           </label>
         </div>
-        <button v-if="showNostrBackup" type="button" class="setting-row" :disabled="wallets.length === 0" @click="openNostrBackup">
+        <button v-if="showNostrBackup" type="button" class="setting-row" :disabled="wallets.length === 0" @click="guardedNostrBackup">
           <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'cloud-arrow-up']" /></span>
           <span class="setting-main">
             <span class="setting-title">Backup to Nostr</span>
@@ -16036,7 +16049,7 @@ onBeforeUnmount(() => {
           </span>
           <FontAwesomeIcon :icon="['fas', 'chevron-right']" class="setting-chevron" />
         </button>
-        <button v-if="showNostrBackup" type="button" class="setting-row" @click="openNostrRestore">
+        <button v-if="showNostrBackup" type="button" class="setting-row" @click="guardedNostrRestore">
           <span class="setting-icon"><FontAwesomeIcon :icon="['fas', 'cloud-arrow-down']" /></span>
           <span class="setting-main">
             <span class="setting-title">Restore from Nostr</span>

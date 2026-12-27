@@ -77,3 +77,22 @@ export function finishAuth(ok: boolean) {
   auth.resolve?.(ok);
   auth.resolve = null;
 }
+
+const NOW_KEY = 'purze.lock.now';
+
+/** Locks this tab and every other open tab of the app. */
+export function lockNow() {
+  lock.locked = true;
+  try { localStorage.setItem(NOW_KEY, String(Date.now())); } catch { /* this tab is still locked */ }
+}
+
+// Keep tabs in step: a PIN set, changed or removed elsewhere applies here too.
+window.addEventListener('storage', (event) => {
+  if (event.key === KEY || event.key === null) {
+    lock.saved = load();
+    if (!lock.saved) lock.locked = false;
+  } else if (event.key === NOW_KEY) {
+    lock.saved = load();
+    if (lock.saved) lock.locked = true;
+  }
+});

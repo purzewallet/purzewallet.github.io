@@ -288,11 +288,10 @@
 }
 
 .brand-logo {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   object-fit: contain;
-  /* The brand mark ships in cyan; shift it into the purple palette. */
-  filter: hue-rotate(84deg) saturate(1.15) drop-shadow(0 0 8px var(--accent-glow));
+  filter: drop-shadow(0 0 8px var(--accent-glow));
 }
 
 .brand-title {
@@ -300,6 +299,19 @@
   font-size: 21px;
   font-weight: 800;
   letter-spacing: -0.02em;
+}
+
+.brand-wordmark {
+  display: block;
+  height: 20px;
+  aspect-ratio: 3.56;
+  background: linear-gradient(#fff 35%, #dcc8ff);
+  -webkit-mask: url('/purze-wordmark.svg?v=3') center / contain no-repeat;
+  mask: url('/purze-wordmark.svg?v=3') center / contain no-repeat;
+}
+
+:root[data-theme='light'] .brand-wordmark {
+  background: #32165a;
 }
 
 .beta-badge {

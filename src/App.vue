@@ -14898,8 +14898,8 @@ onBeforeUnmount(() => {
     <section v-if="activeScreen === 'dashboard'" class="screen" aria-label="Dashboard">
       <header class="app-header">
         <div class="brand">
-          <img src="/brand-icon.png" alt="" class="brand-logo" width="30" height="30" />
-          <h1 class="brand-title">Purze Wallet</h1>
+          <img src="/brand-icon.png?v=3" alt="" class="brand-logo" width="36" height="36" />
+          <h1 class="brand-title"><span class="sr-only">Purze Wallet</span><span class="brand-wordmark" aria-hidden="true"></span></h1>
           <span class="beta-badge" :title="`Version v${APP_VERSION}`" :aria-label="APP_PRERELEASE_LABEL ? `${APP_PRERELEASE_LABEL} release, version ${APP_VERSION}` : `Version ${APP_VERSION}`">
             <span v-if="APP_PRERELEASE_LABEL" class="beta-badge-tag">{{ APP_PRERELEASE_LABEL }}</span>
             <span class="beta-badge-version">v{{ APP_VERSION_CORE }}</span>
@@ -19472,6 +19472,6 @@ onBeforeUnmount(() => {
 <style>
 /* The logo's pale line art washes out on light backgrounds. */
 .app-shell[data-theme='light'] .brand-logo {
-  filter: brightness(0.55) saturate(2.6);
+  filter: brightness(0.62) saturate(1.5);
 }
 </style>

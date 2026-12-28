@@ -27,7 +27,7 @@ import { buildWalletList, forEachWithLimit, isWalletEmpty, parseWalletFigures, s
 import { GRID_MONITOR_GAP_MS, GRID_TRADE_SPACING_MS, gridBelowFloor, gridDropGuard, type GridDropGuard } from './lib/defi/gridSafety';
 import { assistFindings, applyAssistPatch, AUTOPILOT_FUND_SHARE_CHIPS, fundFromSharePercent, fundSharePercent, projectAutopilotPlan, spendableBreakdown, type AssistFinding } from './lib/defi/autopilotAssist';
 import { tuningSuggestions, type TuningSuggestion } from './lib/autopilotHistory';
-import { autopilotHoldBlocksOrder, observeAutopilot, observeTrading, rebaseGridReference, type AutopilotWatch, type TradingWatch } from './lib/defi/autopilotResume';
+import { autopilotHoldBlocksOrder, observeAutopilot, observeTrading, rebaseGridReference, resumeNeedsAsk, type AutopilotWatch, type TradingWatch } from './lib/defi/autopilotResume';
 import { deleteReport, notePick, recordAutopilot, recordGrid, recordLimit, runReports, saveReports } from './lib/runRecorder';
 import { ADDRESS_PLACEHOLDER, CUSTOM_EXPLORER_STORAGE_KEY, DEFAULT_EXPLORER_ID, EXPLORER_STORAGE_KEY, EXPLORERS, TX_PLACEHOLDER, explorerAddressUrl, explorerTxUrl, isExplorerId, isValidExplorerTemplate, readCustomExplorer, readSavedExplorerId, saveCustomExplorer, saveExplorerId, type CustomExplorer, type ExplorerId } from './lib/explorers';
 import DerivationPicker, { type DerivationChoice } from './components/DerivationPicker.vue';
@@ -7476,7 +7476,7 @@ function resumeLimitOrder(order: LimitOrder) {
     order.status === 'interrupted'
     && !window.confirm('This order may have been submitted before Purze closed. Check wallet activity first. Resume only if you confirmed no trade was broadcast.')
   ) return;
-  holdTrading(order.id);
+  if (resumeNeedsAsk(order.status === 'failed' ? order.updatedAt : undefined, Date.now())) holdTrading(order.id);
   if (updateLimitOrder(order.id, { status: 'active', message: 'Resumed by you after checking wallet activity' })) {
     void checkLimitOrders();
   }
@@ -7647,7 +7647,11 @@ function resumeAutoSpotGrid(grid: AutoSpotGrid, automatic = false) {
   ) return;
   if (!automatic) {
     clearGridAutoRetry(grid.id);
-    holdTrading(grid.id);
+    // A grid that failed moments ago was not left unwatched, so Resume just carries on.
+    const failedAt = grid.status === 'failed'
+      ? grid.trades.filter((trade) => trade.status === 'failed').map((trade) => trade.updatedAt).sort((a, b) => (b ?? 0) - (a ?? 0))[0]
+      : undefined;
+    if (resumeNeedsAsk(failedAt, Date.now())) holdTrading(grid.id);
   }
   const resumedAt = Date.now();
   if (updateAutoSpotGrid(grid.id, {
@@ -15959,7 +15963,7 @@ onBeforeUnmount(() => {
       <strong>Check before trading</strong>
       <p class="hint">Purze was paused or away, so this plan may be outdated. This one will not trade until you answer, and its stop loss waits too.</p>
       <p class="hint hint-warn">{{ ask.text }}</p>
-      <button type="button" class="btn" @click="continueTradingAfterBreak(ask.id)">Continue</button>
+      <button type="button" class="btn btn-primary" @click="continueTradingAfterBreak(ask.id)">Continue</button>{{ ' ' }}
       <button v-if="ask.kind === 'grid'" type="button" class="btn btn-ghost" @click="recalculateGridAfterBreak(ask.id)">Recalculate from today’s price</button>
       <button v-else type="button" class="btn btn-ghost" @click="cancelOrderAfterBreak(ask.id)">Cancel order</button>
     </div>
@@ -15968,7 +15972,7 @@ onBeforeUnmount(() => {
       <strong>Check before Autopilot continues</strong>
       <p class="hint">Stop loss and the loss cap wait for your answer.</p>
       <p class="hint hint-warn">{{ autopilotHoldPrompt.text }}</p>
-      <button type="button" class="btn" :disabled="!autopilotHoldPrompt.ready" @click="continueAutopilotAfterBreak">Continue</button>
+      <button type="button" class="btn btn-primary" :disabled="!autopilotHoldPrompt.ready" @click="continueAutopilotAfterBreak">Continue</button>
       <button v-if="autopilotHoldPrompt.buying" type="button" class="btn btn-ghost" @click="rescanAutopilotAfterBreak">Cancel buy and rescan</button>
     </div>
 

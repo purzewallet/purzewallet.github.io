@@ -39,6 +39,11 @@ export function observeTrading(watch: TradingWatch, activeIds: readonly string[]
   return { seenAt: now, held: [...new Set([...watch.held, ...activeIds])] };
 }
 
+/** Resume asks first only when the failure is older than a normal break, or its time is unknown. */
+export function resumeNeedsAsk(failedAt: number | undefined, now: number): boolean {
+  return failedAt === undefined || now - failedAt > AUTOPILOT_STALE_AFTER_MS;
+}
+
 /**
  * The "last price" a recalculated grid should compare against. Normally today's price, so levels passed during the
  * break are not traded. A lot whose sell level is already below the market can still sell, at that level or better.

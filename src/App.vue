@@ -16400,6 +16400,7 @@ onBeforeUnmount(() => {
       :key="`swap-${activeWalletName}`"
       :wallet="swapWallet"
       :wallet-address="walletAddress"
+      :theme="theme"
       :bch-balance-sats="unlockedBchSats"
       :locked-bch-sats="swapLockedBchSats"
       :guanaco-enabled="guanacoSwapsEnabled"

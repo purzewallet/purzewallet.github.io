@@ -24,11 +24,12 @@ export type SwapToken = {
   iconUri?: string;
 };
 
-import { toknCapTokenUrl } from '../lib/tokncap';
+import { toknCapEmbedUrl, toknCapTokenUrl } from '../lib/tokncap';
 
 const props = defineProps<{
   wallet: Wallet | HDWallet;
   walletAddress: string;
+  theme: 'dark' | 'light';
   /** Spendable BCH: the wallet balance minus whatever open orders and grids have locked. */
   bchBalanceSats: bigint;
   lockedBchSats?: bigint;
@@ -73,6 +74,8 @@ const SLIPPAGE_OPTIONS = [
 const HIGH_IMPACT_BPS = 500n;
 
 type View = 'swap' | 'picker' | 'confirm' | 'done';
+
+const chartOpen = ref(false);
 type Frozen = {
   direction: SwapDirection;
   edited: SwapEditedSide;
@@ -1319,7 +1322,24 @@ onBeforeUnmount(() => {
             <span class="swap-muted swap-usd">{{ receiveUsd }}</span>
           </div>
 
-          <a v-if="token" class="cex-link" :href="toknCapTokenUrl(token.category)" target="_blank" rel="noopener noreferrer">View chart on ToknCap</a>
+          <div v-if="token" class="swap-chart">
+            <button type="button" class="swap-chart-toggle" :aria-expanded="chartOpen" @click="chartOpen = !chartOpen">
+              <span>{{ chartOpen ? 'Hide chart' : 'Show chart' }}</span>
+              <span aria-hidden="true">{{ chartOpen ? '▴' : '▾' }}</span>
+            </button>
+            <!-- Loaded only while open, so a closed chart makes no request to ToknCap. -->
+            <template v-if="chartOpen">
+              <iframe
+                :key="token.category"
+                :src="toknCapEmbedUrl(token.category, theme)"
+                class="swap-chart-frame"
+                title="ToknCap price chart"
+                referrerpolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              ></iframe>
+              <a class="cex-link" :href="toknCapTokenUrl(token.category)" target="_blank" rel="noopener noreferrer">Open on ToknCap</a>
+            </template>
+          </div>
 
           <div v-if="quote" class="swap-details" aria-live="polite">
             <div class="swap-summary-row">
@@ -1386,6 +1406,29 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.swap-chart {
+  display: grid;
+  gap: 8px;
+}
+.swap-chart-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.swap-chart-frame {
+  width: 100%;
+  height: 420px;
+  border: 0;
+  border-radius: 12px;
+}
 .swap-box {
   display: grid;
   gap: 6px;

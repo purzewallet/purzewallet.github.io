@@ -120,13 +120,13 @@ onBeforeUnmount(stopScan);
       <template v-else>Universal. One address. Message and transaction signing.</template>
     </InfoHint>
     <slot />
-    <p v-if="wizardEnabled && modelValue === 'walletconnect'" class="hint">
+    <p v-if="wizardEnabled && modelValue === 'walletconnect'" class="hint wz-recommend">
       <span class="chip chip-accent">Recommended for Cauldron / DeFi</span>
       <button type="button" class="btn btn-small btn-ghost" @click="emit('update:modelValue', 'wizardconnect')">Use WizardConnect</button>
     </p>
 
     <details v-if="modelValue === 'wizardconnect' && wizardEnabled" ref="manualEl" :open="!!uri || !!error || undefined">
-      <summary>Can't find your dApp? Connect manually ▾</summary>
+      <summary>Can't find your dApp? Connect manually</summary>
       <p class="wc-connect-instruction" role="status">
         <FontAwesomeIcon :icon="['fas', 'plug']" />
         <span>{{ cauldronHint ? 'In Cauldron, choose WizardConnect and copy the connection link.' : 'In the dApp, choose WizardConnect and copy its connection link.' }}</span>
@@ -153,6 +153,7 @@ onBeforeUnmount(stopScan);
 </template>
 
 <style scoped>
+.wz-recommend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .wiz-scan-video { width: 100%; max-height: 240px; border-radius: var(--radius-sm); background: var(--surface-hover); object-fit: cover; }
 .wc-connect-actions { display: flex; gap: 8px; }
 .wc-connect-actions .btn { flex: 1; min-width: 0; padding-left: 8px; padding-right: 8px; font-size: 12px; white-space: nowrap; }

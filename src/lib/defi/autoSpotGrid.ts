@@ -73,6 +73,8 @@ export interface AutoSpotGrid {
   initialBuyPending: boolean;
   /** Started with tokens the wallet already held: no initial buy, and a buy it cannot afford yet just waits. */
   fromHeldTokens?: boolean;
+  /** Set on stable-mode grids: USD price rules, no automatic take profit or stop loss. */
+  stableRules?: import('./stableGrid').StableRules;
   cashBalanceSats: string;
   lots: AutoSpotGridLot[];
   trades: AutoSpotGridTrade[];

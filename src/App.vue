@@ -24,6 +24,7 @@ import AutopilotLogo from './components/AutopilotLogo.vue';
 import PriceDisplayBar from './components/PriceDisplayBar.vue';
 import HistoryClearBar, { type HistoryClearScope } from './components/HistoryClearBar.vue';
 import { buildWalletList, forEachWithLimit, isWalletEmpty, parseWalletFigures, serializeWalletFigures, type SavedWalletFigures, type WalletListFilter, type WalletListRow } from './lib/walletList';
+import { STABLE_DEFAULTS, STABLE_TOKENS, SMUSD_CATEGORY, parseStableRules, stableBuyState, stableTriggers } from './lib/defi/stableGrid';
 import { GRID_MONITOR_GAP_MS, GRID_TRADE_SPACING_MS, gridBelowFloor, gridDropGuard, type GridDropGuard } from './lib/defi/gridSafety';
 import { assistFindings, applyAssistPatch, AUTOPILOT_FUND_SHARE_CHIPS, fundFromSharePercent, fundSharePercent, projectAutopilotPlan, spendableBreakdown, type AssistFinding } from './lib/defi/autopilotAssist';
 import { tuningSuggestions, type TuningSuggestion } from './lib/autopilotHistory';
@@ -667,6 +668,17 @@ const autoSpotGridAvailableUsdCents = ref<bigint | null>(null);
 const autoSpotGridAvailabilityError = ref('');
 const isLoadingAutoSpotGridAvailability = ref(false);
 const autoSpotGridConsent = ref(false);
+const autoSpotGridStable = ref(false);
+const autoSpotGridStableRules = ref({ ...STABLE_DEFAULTS });
+const STABLE_LIST_KEY = 'purze.stableTokens.v1';
+function stableList(): Record<string, boolean> {
+  try { return { ...STABLE_TOKENS, ...JSON.parse(localStorage.getItem(STABLE_LIST_KEY) ?? '{}') }; } catch { return { ...STABLE_TOKENS }; }
+}
+function saveStableChoice() {
+  const category = limitOrderAsset.value?.category;
+  if (!category) return;
+  try { localStorage.setItem(STABLE_LIST_KEY, JSON.stringify({ ...stableList(), [category]: autoSpotGridStable.value })); } catch { /* choice lasts this session */ }
+}
 const autoSpotGridFormError = ref('');
 const autoSpotGridStrategiesSectionEl = ref<HTMLElement | null>(null);
 type TradeSheetTab = 'create' | 'running' | 'history';
@@ -703,6 +715,9 @@ const copiedTokenId = ref<string | null>(null);
 const failedAssetIcons = ref<Record<string, true>>({});
 const tokenMetadataAttempts = new Map<string, number>();
 const tokenMetadataInFlight = new Map<string, Promise<TokenMetadata>>();
+// Tokens the registry says it does not know: 0 decimals is then the real answer, not a loading fallback.
+const unregisteredTokens = ref<Record<string, true>>({});
+const autoSpotGridStableEditing = ref(false);
 const failedIconUris = ref<Record<string, true>>({});
 let copiedTokenTimer: ReturnType<typeof setTimeout> | null = null;
 let limitOrderTimer: ReturnType<typeof setInterval> | null = null;
@@ -1718,6 +1733,11 @@ function openSwap(tokenId?: string) {
     status.value = 'Swaps are available on Mainnet only';
     return;
   }
+  if (tokenId && tokenDetailsProblem(tokenId)) {
+    void fetchTokenName(tokenId);
+    status.value = tokenDetailsProblem(tokenId);
+    return;
+  }
   swapInitialCategory.value = tokenId;
   activeOverlayScreen.value = 'swap';
 }
@@ -2134,6 +2154,7 @@ function parseStoredAutoSpotGrid(value: unknown): AutoSpotGrid {
     initialBuyLimitPriceBch: value.initialBuyLimitPriceBch,
     initialBuyPending: value.initialBuyPending,
     fromHeldTokens: value.fromHeldTokens === true,
+    stableRules: parseStableRules(value.stableRules),
     cashBalanceSats: value.cashBalanceSats,
     lots: parsedLots,
     trades: parsedTrades.map((trade) => statusValue === 'executing' && trade.status === 'pending'
@@ -2627,6 +2648,8 @@ function openLimitOrder(asset: AssetItem, tab: TradeSheetTab = 'create') {
     status.value = 'Limit orders are disabled because browser storage is unavailable';
     return;
   }
+  void loadTradeTokenDetails(asset.category);
+  autoSpotGridStableEditing.value = false;
   limitOrderAsset.value = asset;
   limitOrderSide.value = 'buy';
   limitOrderAmount.value = '';
@@ -7096,6 +7119,11 @@ async function createLimitOrder() {
   }
   const asset = limitOrderAsset.value;
   const wallet = activeWallet.value;
+  const detailsProblem = tokenDetailsProblem(asset?.category, asset?.decimals);
+  if (detailsProblem) {
+    limitOrderFormError.value = detailsProblem;
+    return;
+  }
   if (!asset?.category || asset.decimals === undefined) {
     limitOrderFormError.value = 'Select a token with known decimal precision';
     return;
@@ -7285,6 +7313,10 @@ async function createPumpLadder() {
   }
 }
 
+watch(() => limitOrderAsset.value?.category, (category) => {
+  autoSpotGridStable.value = !!category && stableList()[category] === true;
+});
+
 async function createAutoSpotGrid() {
   autoSpotGridFormError.value = '';
   if (tradingPaused.value) {
@@ -7293,6 +7325,11 @@ async function createAutoSpotGrid() {
   }
   const asset = limitOrderAsset.value;
   const wallet = activeWallet.value;
+  const detailsProblem = tokenDetailsProblem(asset?.category, asset?.decimals);
+  if (detailsProblem) {
+    autoSpotGridFormError.value = detailsProblem;
+    return;
+  }
   if (!asset?.category || asset.decimals === undefined) {
     autoSpotGridFormError.value = 'Select a token with known decimal precision';
     return;
@@ -7347,7 +7384,9 @@ async function createAutoSpotGrid() {
     }
     const currentPriceBchScaled = marketPriceBchScaledFromSatsPerUnit(marketPriceSatsPerUnit, asset.decimals);
     const highPriceBchScaled = gridPriceBchScaledFromUsd(highPriceUsd, bchUsdRate);
-    const initialBuyLimitPriceBch = [
+    const stableRules = autoSpotGridStable.value && asset.category !== SMUSD_CATEGORY ? parseStableRules(autoSpotGridStableRules.value) : undefined;
+    if (autoSpotGridStable.value && !stableRules) throw new Error('Stable prices must be: pause below < buy at or under < sell at or over');
+    const initialBuyLimitPriceBch = stableRules ? gridPriceBchScaledFromUsd(parseFixedDecimal(stableRules.buyMax, GRID_PRICE_DECIMALS), bchUsdRate) : [
       (currentPriceBchScaled * (10_000n + AUTO_GRID_ENTRY_SLIPPAGE_BPS) + 9_999n) / 10_000n,
       highPriceBchScaled,
     ].reduce((lowest, price) => price < lowest ? price : lowest);
@@ -7402,7 +7441,7 @@ async function createAutoSpotGrid() {
 
     const sizing = await import('./lib/defi/cauldronLimitOrders');
     let depthNote = '';
-    if (!fromHeldTokens) {
+    if (!fromHeldTokens && !stableRules) {
     const initialFit = await sizing.previewSafeTradeSize(asset.category, 'buy', initialBuyAmountRaw, initialBuyLimitPriceBch, asset.decimals);
     if (initialFit.tokenRaw === 0n) {
       throw new Error(`The initial buy cannot execute right now. ${initialFit.message ?? ''}`);
@@ -7418,7 +7457,9 @@ async function createAutoSpotGrid() {
 
     const heldLots = fromHeldTokens ? makeAutoGridLots(heldRaw, heldValueSats, initialSellLevelIndices, []) : [];
     const startConfirmed = window.confirm(
-      fromHeldTokens
+      stableRules
+        ? `Stable mode: buys only at $${stableRules.buyMax} or less, sells only at $${stableRules.sellMin} or more, and pauses buys under $${stableRules.pauseBelow}. It may wait a long time. Take profit and stop loss are OFF; stop the grid yourself to exit.\n\nStart now?`
+        : fromHeldTokens
         ? `This grid takes ${formatTokenAmount(heldRaw, asset.decimals)} of your ${asset.displayName} and sells it in ${heldLots.length} part${heldLots.length === 1 ? '' : 's'} as the price rises to each level. Nothing is bought or sold right now. After that it buys and sells as usual, using ${formatBchFromSats(bchSats)} BCH plus what the sales bring in.\n\nTake profit or stop loss will sell ALL the grid's tokens, including the ones you put in, and end the grid.\n\nStart now?`
         : `Starting this grid buys up to about $${formatFixedDecimal(satsToUsdCents(initialBuyBudgetSats, bchUsdRate), 2)} (${formatBchFromSats(initialBuyBudgetSats)} BCH) of ${asset.displayName} right away, at up to 2% above the current price.${depthNote}\n\nThe other half stays as BCH for grid buys.\n\nLevel trades may fill up to ${autoSpotGridTradeToleranceBpsValue.value / 100}% beyond the trigger in the safe direction. Take profit or stop loss will sell all grid-held tokens and end the grid for good. When you stop a grid later, you can choose to keep the tokens or sell them to BCH.\n\nStart now?`,
     );
@@ -7443,7 +7484,8 @@ async function createAutoSpotGrid() {
       exitSlippagePercent: '2',
       tradeToleranceBps: autoSpotGridTradeToleranceBpsValue.value,
       initialMarketPriceUsdScaled: marketPriceUsdScaled.toString(),
-      levelPricesBch: levels.map((level) => gridPriceBchScaledFromUsd(level, bchUsdRate).toString()),
+      stableRules,
+      levelPricesBch: stableRules ? undefined : levels.map((level) => gridPriceBchScaledFromUsd(level, bchUsdRate).toString()),
       lastPriceBchScaled: currentPriceBchScaled.toString(),
       priceScaleDecimals: GRID_PRICE_DECIMALS,
       initialSellLevelIndices,
@@ -7857,7 +7899,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
   } | null = null;
 
   // Take profit, stop loss and manual stop also apply while a split initial buy is still filling.
-  const seedExit = grid.initialBuyPending && autoSpotGridHoldingAmountRaw(grid) > 0n
+  const seedExit = grid.initialBuyPending && (grid.exitReason || !grid.stableRules) && autoSpotGridHoldingAmountRaw(grid) > 0n
     ? grid.exitReason ?? autoSpotGridExitReason(pnlSats, BigInt(grid.investmentSats), pnlHundredths(grid.takeProfitPercent), pnlHundredths(grid.stopLossPercent))
     : null;
   noticeTradingBreak();
@@ -7867,22 +7909,37 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
   }
 
   if (grid.initialBuyPending) {
+    const state = grid.stableRules ? stableBuyState(marketPriceUsdScaled, grid.stableRules) : 'buy';
+    if (state !== 'buy') {
+      const message = state === 'paused' ? `Buys paused: price is under $${grid.stableRules!.pauseBelow}, check the peg` : `Waiting to buy at $${grid.stableRules!.buyMax} or less`;
+      if (state === 'paused' && grid.message !== message) pushNotification('tradingActivity', `${grid.displayName}: ${message}`);
+      // Drop the armed attempt so the partial-fill stall timer does not count the waiting time.
+      updateAutoSpotGrid(grid.id, { message, lastPriceUsdScaled: marketPriceUsdScaled.toString(), lastPnlSats: pnlSats.toString(), trades: grid.trades.filter((trade) => !(trade.status === 'pending' && trade.kind === 'initial')) });
+      return false;
+    }
+    const seedLimit = grid.stableRules
+      ? gridPriceBchScaledFromUsd(parseFixedDecimal(grid.stableRules.buyMax, GRID_PRICE_DECIMALS), bchUsdRate)
+      : parseFixedDecimal(grid.initialBuyLimitPriceBch, LIMIT_PRICE_DECIMALS);
+    const wanted = BigInt(grid.initialBuyAmountRaw);
+    const half = BigInt(grid.investmentSats) / 2n;
+    const cash = BigInt(grid.cashBalanceSats);
+    const affordable = grid.stableRules ? tokenAmountForBchBudgetSats(cash < half ? cash : half, seedLimit, grid.decimals) : wanted;
     action = {
       kind: 'seed',
-      amountRaw: BigInt(grid.initialBuyAmountRaw),
-      limitPriceBchScaled: parseFixedDecimal(grid.initialBuyLimitPriceBch, LIMIT_PRICE_DECIMALS),
+      amountRaw: affordable < wanted ? affordable : wanted,
+      limitPriceBchScaled: seedLimit,
     };
   } else {
     const lowestLevel = grid.levelPricesBch?.[0];
     const belowFloor = lowestLevel !== undefined
       && autoSpotGridHoldingAmountRaw(grid) > 0n
       && gridBelowFloor(marketPriceBchScaled, lowestLevel, pnlHundredths(grid.stopLossPercent));
-    const exitReason = grid.exitReason ?? autoSpotGridExitReason(
+    const exitReason = grid.exitReason ?? (grid.stableRules ? null : autoSpotGridExitReason(
       pnlSats,
       BigInt(grid.investmentSats),
       pnlHundredths(grid.takeProfitPercent),
       pnlHundredths(grid.stopLossPercent),
-    ) ?? (belowFloor ? 'stop-loss' : null);
+    ) ?? (belowFloor ? 'stop-loss' : null));
     if (exitReason) {
       const gridIdForExit = grid.id;
       if (!grid.exitReason && !isTradingHeld(gridIdForExit) && !updateAutoSpotGrid(gridIdForExit, { exitReason, lastPnlSats: pnlSats.toString() })) return false;
@@ -7928,6 +7985,13 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
         updateAutoSpotGrid(grid.id, { status: 'failed', message: `Invalid saved grid range: ${error instanceof Error ? error.message : String(error)}` });
         return false;
       }
+      // Stable grids trigger in USD, clamped to their rules; others use the saved ladder.
+      const rules = grid.stableRules;
+      const triggers = rules ? stableTriggers(levels, rules, autoSpotGridTradeToleranceBps(grid)) : { buy: levelPricesBch, sell: levelPricesBch };
+      const toBch = (price: bigint) => rules ? gridPriceBchScaledFromUsd(price, bchUsdRate) : price;
+      const buysPaused = !!rules && stableBuyState(marketPriceUsdScaled, rules) === 'paused';
+      if (buysPaused) holdNote = `Buys paused: price is under $${rules!.pauseBelow}, check the peg`;
+      if (buysPaused && grid.message !== holdNote) pushNotification('tradingActivity', `${grid.displayName}: ${holdNote}`);
       const pendingTrade = grid.trades.find((trade) => trade.status === 'pending' && trade.kind === 'grid');
       if (pendingTrade) {
         const now = Date.now();
@@ -7953,13 +8017,13 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
           const lot = pendingTrade.side === 'sell'
             ? grid.lots.find((candidate) => candidate.id === pendingTrade.lotId && candidate.status === 'holding')
             : undefined;
-          if (pendingTrade.side === 'buy' || lot) {
+          if ((pendingTrade.side === 'buy' && !buysPaused) || lot) {
             action = {
               kind: pendingTrade.side,
               amountRaw: BigInt(pendingTrade.amountRaw),
               limitPriceBchScaled: gridTradeLimitBchScaled(
                 pendingTrade.side,
-                levelPricesBch[levelIndex],
+                toBch(triggers[pendingTrade.side][levelIndex]),
                 autoSpotGridTradeToleranceBps(grid),
               ),
               ...(pendingTrade.side === 'buy'
@@ -7986,7 +8050,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
         storedGuard,
         previousTriggerPrice,
         marketTriggerPrice,
-        levelPricesBch.filter((_, index) => index < grid!.gridQuantity && !grid!.lots.some((lot) => lot.status === 'holding' && lot.buyLevelIndex === index)),
+        [...new Set(triggers.buy.filter((_, index) => index < grid!.gridQuantity && !grid!.lots.some((lot) => lot.status === 'holding' && lot.buyLevelIndex === index)))],
         Date.now(),
       );
       if (guard) gridDropGuards.set(grid.id, guard);
@@ -7997,9 +8061,9 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
         const lot = grid.lots
           .filter((candidate) =>
             candidate.status === 'holding'
-            && levelPricesBch[candidate.sellLevelIndex] !== undefined
-            && previousTriggerPrice < levelPricesBch[candidate.sellLevelIndex]
-            && marketTriggerPrice >= levelPricesBch[candidate.sellLevelIndex],
+            && triggers.sell[candidate.sellLevelIndex] !== undefined
+            && previousTriggerPrice < triggers.sell[candidate.sellLevelIndex]
+            && marketTriggerPrice >= triggers.sell[candidate.sellLevelIndex],
           )
           .sort((a, b) => a.sellLevelIndex - b.sellLevelIndex)[0];
         if (lot) {
@@ -8008,7 +8072,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
             amountRaw: BigInt(lot.amountRaw),
             limitPriceBchScaled: gridTradeLimitBchScaled(
               'sell',
-              levelPricesBch[lot.sellLevelIndex],
+              toBch(triggers.sell[lot.sellLevelIndex]),
               autoSpotGridTradeToleranceBps(grid),
             ),
             lot,
@@ -8017,7 +8081,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
       }
       if (!action && !holdNote && marketTriggerPrice < buyReference) {
         const soldLine = justSoldGridLine(grid.trades);
-        const crossedBuyLevel = levelPricesBch
+        const crossedBuyLevel = triggers.buy
           .map((price, index) => ({ price, index }))
           .filter(({ price, index }) =>
             index < grid!.gridQuantity
@@ -8034,7 +8098,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
           const orderBudgetSats = availableGridCashSats < buyBudgetPerLevelSats ? availableGridCashSats : buyBudgetPerLevelSats;
           const limitPriceBchScaled = gridTradeLimitBchScaled(
             'buy',
-            crossedBuyLevel.price,
+            toBch(crossedBuyLevel.price),
             autoSpotGridTradeToleranceBps(grid),
           );
           const amountRaw = orderBudgetSats > 0n
@@ -10351,6 +10415,52 @@ function onAssetIconError(evt: Event, assetKey: string, assetIconUri?: string) {
   }
 }
 
+type TokenRegistryEntry = {
+  error?: string;
+  name?: string;
+  uris?: Record<string, string | undefined>;
+  identity?: { uris?: Record<string, string | undefined> };
+  token?: { symbol?: string; decimals?: number };
+};
+
+/** Paytaca first, then the Riften indexer, so one registry being down does not hide every token. */
+async function requestTokenRegistry(category: string): Promise<TokenRegistryEntry | null> {
+  const sources = [
+    `https://bcmr.paytaca.com/api/tokens/${category}/`,
+    `https://indexer.riften.net/bcmr/token/${category}`,
+  ];
+  for (const [index, url] of sources.entries()) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+      if (index === 0 && res.status === 404) unregisteredTokens.value[category] = true;
+      if (!res.ok) continue;
+      const data = (await res.json()) as TokenRegistryEntry | null;
+      if (index === 0 && data?.error) unregisteredTokens.value[category] = true;
+      // Decimals decide every amount, so never accept an entry without token details.
+      if (data && !data.error && data.token) return data;
+    } catch {
+      // Offline, timed out or blocked: try the next source.
+    }
+  }
+  return null;
+}
+
+/** Loads details for the token on the trade sheet and updates it in place. */
+async function loadTradeTokenDetails(category: string) {
+  const meta = await fetchTokenName(category);
+  const asset = limitOrderAsset.value;
+  if (!tokenNameCache.value[category] || asset?.category !== category) return;
+  limitOrderAsset.value = { ...asset, decimals: meta.decimals, symbol: meta.symbol ?? asset.symbol, displayName: meta.name, iconUri: meta.iconUri ?? asset.iconUri };
+  persistTokenNameCache();
+}
+
+function retryTradeTokenDetails() {
+  const category = limitOrderAsset.value?.category;
+  if (!category) return;
+  tokenMetadataAttempts.delete(category);
+  void loadTradeTokenDetails(category);
+}
+
 async function fetchTokenName(category: string): Promise<TokenMetadata> {
   const cached = tokenNameCache.value[category];
   if (cached) return cached;
@@ -10365,17 +10475,8 @@ async function fetchTokenName(category: string): Promise<TokenMetadata> {
   tokenMetadataAttempts.set(category, now);
   const request = (async () => {
   try {
-    const res = await fetch(`https://bcmr.paytaca.com/api/tokens/${category}/`);
-    if (!res.ok) return fallback;
-
-    const data = (await res.json()) as {
-      error?: string;
-      name?: string;
-      uris?: Record<string, string | undefined>;
-      identity?: { uris?: Record<string, string | undefined> };
-      token?: { symbol?: string; decimals?: number };
-    };
-    if (data.error) return fallback;
+    const data = await requestTokenRegistry(category);
+    if (!data) return fallback;
 
     const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : fallback.name;
     const symbol = typeof data.token?.symbol === 'string' && data.token.symbol.trim() ? data.token.symbol.trim() : '';
@@ -10398,6 +10499,20 @@ async function fetchTokenName(category: string): Promise<TokenMetadata> {
   })().finally(() => tokenMetadataInFlight.delete(category));
   tokenMetadataInFlight.set(category, request);
   return request;
+}
+
+/** Why this token cannot be traded yet, or '' once its decimals are known. */
+function tokenDetailsProblem(category?: string, decimals?: number): string {
+  if (!category || isChipnet.value) return '';
+  const known = tokenNameCache.value[category];
+  if (!known) {
+    return unregisteredTokens.value[category] && !(category in STABLE_TOKENS)
+      ? ''
+      : 'Token details are not loaded yet, so amounts and prices may be wrong. Retry in a moment.';
+  }
+  return decimals !== undefined && decimals !== known.decimals
+    ? 'Token details just loaded. Close and reopen this token before trading.'
+    : '';
 }
 
 function hasMissingTokenMetadata(list: TokenSummary[]) {
@@ -15401,7 +15516,7 @@ onBeforeUnmount(() => {
     <!-- ===================================================================
          SCREEN 3 - SETTINGS
          =================================================================== -->
-    <section v-else-if="activeScreen === 'settings'" class="screen" aria-label="Settings">
+    <section v-else-if="activeScreen === 'settings'" class="screen settings-screen" aria-label="Settings">
       <header class="app-header">
         <h1 class="screen-title">Settings</h1>
         <div class="header-actions">
@@ -15640,7 +15755,7 @@ onBeforeUnmount(() => {
 
         <template v-if="connectProtocol === 'walletconnect' || !wizard.enabled.value">
         <details ref="wcManualEl" class="wc-pair wc-pair-walletconnect" :open="!!wcUri || undefined">
-          <summary>Can't find your dApp? Connect manually ▾</summary>
+          <summary>Can't find your dApp? Connect manually</summary>
           <p class="wc-connect-instruction">
             <FontAwesomeIcon :icon="['fas', 'plug']" aria-hidden="true" />
             <span>{{ cauldronConnectPrompt && !wizard.enabled.value ? 'In Cauldron, choose WalletConnect, copy the URI, then paste it here.' : 'Open the dApp, choose WalletConnect, and paste its connection URI here.' }}</span>
@@ -17297,7 +17412,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="trade-status-strip" title="Live Cauldron pool updates trigger checks immediately, with a 15-second fallback while this tab is open in the foreground.">
+        <div v-if="limitOrderMonitor" class="trade-status-strip" title="Live Cauldron pool updates trigger checks immediately, with a 15-second fallback while this tab is open in the foreground.">
           <span class="trade-status-text" :class="{ 'limit-order-error': limitOrderMonitor?.tone === 'warn' }" aria-live="polite"><FontAwesomeIcon :icon="['fas', 'tower-broadcast']" class="trade-status-icon" /> {{ limitOrderMonitor ? limitOrderMonitor.text : 'Nothing is being monitored' }}</span>
           <label v-if="wakeLockSupported" class="trade-awake" title="Stops the phone from sleeping so orders keep being checked. Uses more battery.">
             <span><FontAwesomeIcon :icon="['fas', 'mobile-screen']" /> Keep awake{{ wakeLockActive ? ' · on' : '' }}</span>
@@ -17357,8 +17472,7 @@ onBeforeUnmount(() => {
             <button type="button" class="limit-order-side-btn" :class="{ active: !autoSpotGridEnabled }" @click="autoSpotGridEnabled = false"><FontAwesomeIcon :icon="['fas', 'bullseye']" />Limit order</button>
             <button type="button" class="limit-order-side-btn" :class="{ active: autoSpotGridEnabled }" @click="autoSpotGridEnabled = true"><FontAwesomeIcon :icon="['fas', 'table-cells-large']" />Auto Spot Grid</button>
           </div>
-          <p v-if="autoSpotGridEnabled" class="hint">Trades a linear USD price grid with balanced starting inventory: buys on dips, sells on rises.</p>
-          <p v-else class="hint">Buys when the price falls to your limit, or sells when it rises to it. Executes immediately if the market is already past your limit.</p>
+          <p v-if="!autoSpotGridEnabled" class="hint">Buys when the price falls to your limit, or sells when it rises to it. Executes immediately if the market is already past your limit.</p>
 
           <div class="limit-order-market-reference" aria-live="polite">
             <div class="limit-order-market-reference-head">
@@ -17391,7 +17505,7 @@ onBeforeUnmount(() => {
           <template v-if="autoSpotGridEnabled">
               <!-- 1. Style: one tap sets range, levels and exits -->
               <div class="field">
-                <span class="field-label">Style</span>
+                <span class="field-label">Style (examples, not advice)</span>
                 <div class="grid-presets" role="group" aria-label="Grid style">
                   <button
                     v-for="preset in AUTO_GRID_PRESETS"
@@ -17407,11 +17521,7 @@ onBeforeUnmount(() => {
                     <span>±{{ preset.rangePercent }}% · {{ preset.intervals }} levels</span>
                   </button>
                 </div>
-                <p class="hint">
-                  <template v-if="activeAutoSpotGridPresetId">{{ autoSpotGridPreset(activeAutoSpotGridPresetId).blurb }}</template>
-                  <template v-else>Custom settings (see Advanced).</template>
-                  Examples, not advice.
-                </p>
+                <p v-if="!activeAutoSpotGridPresetId" class="hint">Custom settings (see Advanced).</p>
                 <p v-if="!autoSpotGridHeldTokens.trim() && autoSpotGridFeeWarning" class="hint hint-warn">{{ autoSpotGridFeeWarning }}</p>
               </div>
 
@@ -17483,8 +17593,34 @@ onBeforeUnmount(() => {
                   <div><dt>Kept as BCH</dt><dd>${{ autoSpotGridPlanSummary.reserveUsd }}</dd></div>
                   <div><dt>Per grid buy</dt><dd>≈ ${{ autoSpotGridPlanSummary.perLevelUsd }}</dd></div>
                   <div><dt>Levels</dt><dd>{{ autoSpotGridPlanSummary.buyLevels }} buy · {{ autoSpotGridPlanSummary.sellLevels }} sell</dd></div>
-                  <div><dt>Exits at</dt><dd><span class="grid-up">+${{ autoSpotGridPlanSummary.takeProfitUsd }}</span> / <span class="grid-down">−${{ autoSpotGridPlanSummary.stopLossUsd }}</span></dd></div>
+                  <div><dt>Exits at</dt><dd v-if="autoSpotGridStable && limitOrderAsset?.category !== SMUSD_CATEGORY">Off (stable mode)</dd><dd v-else><span class="grid-up">+${{ autoSpotGridPlanSummary.takeProfitUsd }}</span> / <span class="grid-down">−${{ autoSpotGridPlanSummary.stopLossUsd }}</span></dd></div>
                 </dl>
+              </div>
+
+              <div v-if="limitOrderAsset?.category !== SMUSD_CATEGORY" class="grid-stable">
+                <label class="grid-stable-row">
+                  <input v-model="autoSpotGridStable" type="checkbox" @change="saveStableChoice" />
+                  <strong>Stable mode</strong>
+                  <span class="hint">for $1 tokens</span>
+                </label>
+                <p v-if="autoSpotGridStable" class="hint">
+                  Buy ≤ ${{ autoSpotGridStableRules.buyMax }} · Sell ≥ ${{ autoSpotGridStableRules.sellMin }} · Pause &lt; ${{ autoSpotGridStableRules.pauseBelow }}. No take profit or stop loss.
+                  <button type="button" class="link-btn" :aria-expanded="autoSpotGridStableEditing" @click="autoSpotGridStableEditing = !autoSpotGridStableEditing">{{ autoSpotGridStableEditing ? 'Done' : 'Edit' }}</button>
+                </p>
+                <div v-if="autoSpotGridStable && autoSpotGridStableEditing" class="grid-stable-rules">
+                  <div class="field">
+                    <label for="auto-grid-stable-buy">Buy at or under $</label>
+                    <input id="auto-grid-stable-buy" v-model="autoSpotGridStableRules.buyMax" inputmode="decimal" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="auto-grid-stable-sell">Sell at or over $</label>
+                    <input id="auto-grid-stable-sell" v-model="autoSpotGridStableRules.sellMin" inputmode="decimal" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="auto-grid-stable-pause">Pause buys under $</label>
+                    <input id="auto-grid-stable-pause" v-model="autoSpotGridStableRules.pauseBelow" inputmode="decimal" autocomplete="off" />
+                  </div>
+                </div>
               </div>
 
               <!-- 4. Everything else, tucked away -->
@@ -17501,7 +17637,7 @@ onBeforeUnmount(() => {
                       <input id="auto-grid-high-price" v-model="autoSpotGridHighUsd" inputmode="decimal" autocomplete="off" placeholder="USD" />
                     </div>
                   </div>
-                  <div class="grid-adv-row">
+                  <div v-if="!autoSpotGridStable || limitOrderAsset?.category === SMUSD_CATEGORY" class="grid-adv-row">
                     <div class="field">
                       <label for="auto-grid-take-profit">Take profit %</label>
                       <input id="auto-grid-take-profit" v-model="autoSpotGridTakeProfitPercent" inputmode="decimal" autocomplete="off" placeholder="10" />
@@ -17537,14 +17673,20 @@ onBeforeUnmount(() => {
               </details>
 
               <div class="trade-sticky-footer">
+                <div v-if="tokenDetailsProblem(limitOrderAsset?.category, limitOrderAsset?.decimals)" class="trade-blocked" role="alert">
+                  <span>Token details didn’t load. Trading is off.</span>
+                  <button type="button" class="btn btn-small" @click="retryTradeTokenDetails">Retry</button>
+                </div>
+                <template v-else>
                 <label class="limit-order-consent">
                   <input v-model="autoSpotGridConsent" type="checkbox" />
-                  <span>I authorize Purze to buy and sell automatically for this grid, including exit sells.</span>
+                  <span>Let Purze buy and sell automatically for this grid.</span>
                 </label>
-                <p v-if="autoSpotGridFormError" class="hint limit-order-error">{{ autoSpotGridFormError }}</p>
+                <p v-if="autoSpotGridFormError" class="hint limit-order-error" role="alert">{{ autoSpotGridFormError }}</p>
                 <button type="button" class="btn btn-primary btn-block" :disabled="isCreatingAutoSpotGrid || !autoSpotGridConsent" @click="createAutoSpotGrid">
                   {{ isCreatingAutoSpotGrid ? 'Checking price and balance...' : 'Start Auto Spot Grid' }}
                 </button>
+                </template>
               </div>
           </template>
 
@@ -18734,6 +18876,10 @@ onBeforeUnmount(() => {
           <div class="info-row"><span class="info-label">Grid profit &amp; loss</span><span class="info-value">Each grid shows its profit or loss and percent return, split into realized (sold) and unrealized (still held), plus a combined total in the overview.</span></div>
           <p class="hint">Limit orders and grids are set up in Advanced mode. You can pause all trading at any time from the orders list. Orders and grids only run while Purze is open with the wallet unlocked. After a break of more than 3 minutes, Purze asks before an outdated trade goes ahead. Profit and loss figures are estimates from the last price check.</p>
           <p class="hint"><strong>What's new in v{{ APP_VERSION }}</strong></p>
+          <div class="info-row"><span class="info-label">Stable mode (experimental)</span><span class="info-value">For $1 tokens, Auto Spot Grid can wait to buy low and sell high, with your own buy, sell and pause prices. Take profit and stop loss are off, so stop the grid yourself to exit.</span></div>
+          <div class="info-row"><span class="info-label">Simpler grid screen</span><span class="info-value">Stable mode shows as a one-line summary with Edit, the settings no longer cover the form, and there is less text and spacing.</span></div>
+          <div class="info-row"><span class="info-label">Safer token details</span><span class="info-value">If token details have not loaded, new limit orders and grids are blocked so wrong decimals are not used. Retry from the grid screen. Purze also asks a backup registry when the first one does not answer.</span></div>
+          <p class="hint"><strong>Earlier updates</strong></p>
           <div class="info-row"><span class="info-label">Guanaco swaps (beta)</span><span class="info-value">Swap compares Cauldron and Guanaco for your exact amount. When Guanaco pays more you can choose it, review the swap, and confirm in two taps. Every Guanaco pool is checked against its own on-chain address before it is used, and tokens that only trade on Guanaco can be found and swapped too. Experimental and off by default: turn it on in Settings (Advanced mode), DeFi. Guanaco is a separate protocol, so start with a small amount.</span></div>
           <div class="info-row"><span class="info-label">Wallet list</span><span class="info-value">Search, filter chips (In Cauldron, Trading, NFTs), pin favorites, sort by balance including Cauldron funds, a hide-balances button, saved balances that show instantly, a warning when a total is incomplete, and empty wallets tucked away.</span></div>
           <div class="info-row"><span class="info-label">Assets</span><span class="info-value">Search and favorites filter in All assets, compact rows with fiat values, and each token shows what is spendable and what is locked, with icons for limit orders, Spot Grids and Autopilot.</span></div>

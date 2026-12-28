@@ -8135,3 +8135,48 @@ a.token-logo-link:active {
 .funds-bar .is-free { background: #22c55e; }
 .funds-bar .is-locked { background: #fb923c; }
 .funds-bar .is-pool { background: #a855f7; }
+
+/* Stable mode: scrolls with the form, not pinned in the footer */
+.grid-stable { display: grid; gap: 10px; }
+.grid-stable-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; align-items: end; }
+.grid-stable-rules .field { margin: 0; min-width: 0; }
+.grid-stable-rules label { display: block; font-size: 12px; margin-bottom: 4px; }
+.grid-stable-rules input { width: 100%; min-width: 0; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+
+/* Compact trade sheet. Inputs stay 16px so iOS does not zoom; tap targets stay at least 40px. */
+.trade-sheet .sheet-title { font-size: 17px; }
+.trade-sheet .sheet-sub, .trade-sheet .hint { font-size: 12px; }
+.trade-sheet .field label, .trade-sheet .field .field-label { font-size: 12px; margin-bottom: 4px; }
+.trade-sheet input:not([type="checkbox"]) { min-height: 40px; padding: 8px 10px; font-size: 16px; }
+.trade-sheet .limit-order-side-btn { min-height: 40px; padding: 8px; font-size: 13px; }
+.trade-sheet .limit-order-market-reference { padding: 8px 10px; }
+.trade-sheet .grid-preset { padding: 6px 4px; }
+.trade-sheet .limit-order-consent { padding: 8px 10px; }
+.trade-sheet .btn-block { min-height: 44px; }
+.grid-stable-row { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 13px; }
+.grid-stable-row input { width: 18px; height: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); }
+
+/* Trade sheet polish: shorter header, price card and footer */
+.trade-sheet .sheet-close { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+.trade-sheet .limit-order-market-reference { display: grid; gap: 2px; }
+.trade-sheet .limit-order-market-reference p { margin: 0; }
+.trade-sheet .limit-order-market-reference-head .limit-order-reference-refresh { width: 32px; height: 32px; min-width: 32px; min-height: 32px; }
+.trade-sheet .limit-order-market-reference-price { font-size: 14px; }
+.trade-sheet .limit-order-consent { align-items: center; min-height: 0; }
+.trade-sheet .grid-preset strong { font-size: 13px; }
+.trade-sheet .quick-chips .mini-btn { min-height: 34px; }
+.trade-blocked { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--danger); }
+
+/* Settings screen, wallet and app tabs: tighter rows and matching control heights */
+.settings-screen { font-size: 13px; }
+.settings-screen .section-title { font-size: 13px; }
+.settings-screen .setting-row { min-height: 48px; padding: 8px 12px; gap: 10px; }
+.settings-screen .setting-row + .setting-row::before { left: 46px; }
+.settings-screen .setting-title { font-size: 14px; white-space: normal; }
+.settings-screen .setting-sub, .settings-screen .hint, .settings-screen .wc-approval-note { font-size: 12px; }
+.settings-screen .setting-value { font-size: 13px; }
+.settings-screen .settings-scope-btn { min-height: 44px; padding: 6px 10px; }
+.settings-screen select, .settings-screen input:not([type="checkbox"]) { min-height: 40px; height: 40px; padding-top: 0; padding-bottom: 0; font-size: 16px; }
+.settings-screen .btn:not(.btn-small) { min-height: 40px; padding-top: 8px; padding-bottom: 8px; font-size: 14px; }
+.settings-screen .wc-section-title { font-size: 14px; }
+.settings-screen summary { font-size: 13px; }

@@ -13,8 +13,10 @@ export function planGridFundChange(grid: AutoSpotGrid, deltaSats: bigint, market
   const cash = BigInt(grid.cashBalanceSats) + deltaSats;
   if (cash < 0n) throw new Error('You can only withdraw the grid’s unused BCH');
   const investment = BigInt(grid.investmentSats) + deltaSats;
-  const high = grid.levelPricesBch?.at(-1) ?? grid.initialBuyLimitPriceBch;
-  if (maxAutoSpotGridIntervalsForInvestment(investment, parseFixedDecimal(high, LIMIT_PRICE_DECIMALS), grid.decimals) < grid.gridQuantity) {
+  // Saved level prices are already scaled integers; only the initial limit price is a decimal string.
+  const frozenHigh = grid.levelPricesBch?.at(-1);
+  const high = frozenHigh !== undefined ? BigInt(frozenHigh) : parseFixedDecimal(grid.initialBuyLimitPriceBch, LIMIT_PRICE_DECIMALS);
+  if (maxAutoSpotGridIntervalsForInvestment(investment, high, grid.decimals) < grid.gridQuantity) {
     throw new Error('The remaining fund is too small for this many grid levels');
   }
   const next = { investmentSats: investment.toString(), cashBalanceSats: cash.toString(), lots: grid.lots };

@@ -62,7 +62,7 @@ import { useCauldron, type CauldronContext } from './composables/useCauldron';
 import { cauldronChainPublicKeyHashes, fetchCauldronPools, mapConcurrent, positionValueSats, publicKeyHashFromAddress, totalValueSats, type CauldronPosition, type CauldronUtxo } from './lib/defi/cauldronPools';
 import { formatFixedDecimal, isLimitPriceTriggered, isTradeWithinLimit, MAX_PRICE_IMPACT_BPS, LIMIT_PRICE_DECIMALS, LIMIT_PRICE_SCALE, limitOrderMarketRelation, limitPriceFromMarketOffset, marketPriceBchScaledFromSatsPerUnit, maxSpendAtLimitSats, parseFixedDecimal, type LimitOrder, type LimitOrderSide } from './lib/defi/limitOrderMath';
 import { CAULDRON_TOKEN_LIST_BROWSE_LIMIT, fetchCauldronPriceHistory, fetchCauldronTokenMarket, fetchCauldronTokens, fetchCauldronTokensByIds, isCauldronTokenId, type CauldronListedToken, type CauldronTokenMarket } from './lib/defi/cauldronTokenList';
-import { autoSpotGridCanStopAndSell, autoSpotGridExitLabel, autoSpotGridHoldingAmountRaw, autoSpotGridExitReason, autoSpotGridPendingTradeExpired, autoSpotGridPendingTriggers, autoSpotGridRangeState, sellFromAutoSpotGridLots, autoSpotGridTradeLimitPrice, autoSpotGridTradeToleranceBps, justSoldGridLine, AUTO_GRID_ROUND_FEE_SATS, autoSpotGridRoundGainSats, balancedAutoSpotGridIntervals, planAutoSpotGrid, AUTO_GRID_ARMED_RETRY_WINDOW_MS, AUTO_GRID_DEFAULT_INTERVALS, AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS, AUTO_GRID_PRESETS, AUTO_GRID_TRADE_TOLERANCE_OPTIONS, autoSpotGridPreset, type AutoSpotGridPresetId, calculateAutoSpotGridPnlSats, calculateGridLevels, GRID_PRICE_DECIMALS, maxAutoSpotGridIntervalsForInvestment, minAutoSpotGridInvestmentSats, LEGACY_GRID_PRICE_DECIMALS, gridPriceBchScaledFromUsd, marketPriceUsdScaledFromSatsPerUnit, satsToUsdCents, suggestAutoSpotGridPriceRange, tokenAmountForBchBudgetSats, usdCentsToSats, type AutoSpotGrid, type AutoSpotGridExitReason, type AutoSpotGridLot, type AutoSpotGridPendingTrigger, type AutoSpotGridTrade } from './lib/defi/autoSpotGrid';
+import { autoSpotGridCanStopAndSell, autoSpotGridExitLabel, autoSpotGridHoldingAmountRaw, autoSpotGridExitReason, autoSpotGridPendingTradeExpired, autoSpotGridPendingTriggers, autoSpotGridRangeState, sellFromAutoSpotGridLots, autoSpotGridTradeLimitPrice, autoSpotGridTradeToleranceBps, justSoldGridLine, AUTO_GRID_ROUND_FEE_SATS, autoSpotGridRoundGainSats, balancedAutoSpotGridIntervals, planAutoSpotGrid, AUTO_GRID_ARMED_RETRY_WINDOW_MS, AUTO_GRID_DEFAULT_INTERVALS, AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS, AUTO_GRID_PRESETS, AUTO_GRID_TRADE_TOLERANCE_OPTIONS, autoSpotGridPreset, type AutoSpotGridPresetId, calculateAutoSpotGridPnlSats, calculateGridLevels, GRID_PRICE_DECIMALS, maxAutoSpotGridIntervalsForInvestment, minAutoSpotGridInvestmentSats, LEGACY_GRID_PRICE_DECIMALS, gridPriceBchScaledFromUsd, marketPriceUsdScaledFromSatsPerUnit, satsToUsdCents, suggestAutoSpotGridPriceRange, tokenAmountForBchBudgetSats, tokenAmountValueSats, usdCentsToSats, type AutoSpotGrid, type AutoSpotGridExitReason, type AutoSpotGridLot, type AutoSpotGridPendingTrigger, type AutoSpotGridTrade } from './lib/defi/autoSpotGrid';
 import { fetchPoolTokenReserveRaw, clearPoolTokenReserveCache } from './lib/defi/cauldronPoolDepth';
 import { recommendationCandidates, scoreRecommendation, topRecommendations, type RecommendationResult } from './lib/defi/pickerRecommendation';
 import { AUTOPILOT_BLOCK_AFTER_EXIT_MS, AUTOPILOT_BLOCK_AFTER_NO_FILL_MS, AUTOPILOT_DEFAULT_BUY_TIMEOUT_MINUTES, AUTOPILOT_DEFAULT_MAX_LOSS_PERCENT, AUTOPILOT_DEFAULT_MIN_TVL_BCH, AUTOPILOT_DEFAULT_PATIENCE_HOURS, AUTOPILOT_DEFAULT_ROUND_GAIN_PERCENT, AUTOPILOT_DEFAULT_ROUND_STOP_PERCENT, AUTOPILOT_DEFAULT_TARGET_PERCENT, AUTOPILOT_ENTRY_PREMIUM_BPS, AUTOPILOT_HISTORY_HOURS_AGO, AUTOPILOT_HISTORY_LIMIT, AUTOPILOT_LOW_TVL_WARNING_SATS, AUTOPILOT_MIN_24H_MOVE_PERCENT, AUTOPILOT_MIN_POOL_SUPPLY_SHARE_PERCENT, AUTOPILOT_ROUND_FEE_SATS, autopilotBuyAccounting, autopilotBuyLimitPriceScaled, autopilotOrderNeedsRecovery, autopilotSellAccounting, canAllowBelowMinTvl, autopilotConfigFromSettings, autopilotInputFromConfig, autopilotExitLimitPriceScaled, canEditAutopilotRun, parseAutopilotEdit, autopilotSellLimitPriceScaled, autopilotSettingsFromConfig, averagePriceScaled, decideAutopilotSell, evaluateAutopilotCandidate, formatSharePercent, hasBuyTimedOut, holdingValueSats, isAutopilotGoalReached, isQuietCandidate, isAutopilotTokenBlocked, lossCapFloorSats, matchAutopilotPreset, parseAutopilotSettings, parseStoredAutopilotRun, poolSupplySharePercent, pruneAutopilotBlocked, rankAutopilotCandidates, scoreAutopilotHistory, sortByMovement, suggestAutopilotPresets, targetGainSats, topMoverCategories, type AutopilotCandidate, type AutopilotPreset, type AutopilotPresetId, type AutopilotRoundOutcome, type AutopilotRoundRecord, type AutopilotRun, type AutopilotSettings, type AutopilotSettingsInput } from './lib/defi/autopilot';
@@ -657,6 +657,7 @@ const autoSpotGridLowUsd = ref('');
 const autoSpotGridHighUsd = ref('');
 const autoSpotGridQuantity = ref(String(AUTO_GRID_DEFAULT_INTERVALS));
 const autoSpotGridInvestmentUsd = ref('');
+const autoSpotGridHeldTokens = ref('');
 const autoSpotGridTakeProfitPercent = ref(AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT);
 const autoSpotGridStopLossPercent = ref(AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT);
 const autoSpotGridTradeToleranceBpsValue = ref(AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS);
@@ -2132,6 +2133,7 @@ function parseStoredAutoSpotGrid(value: unknown): AutoSpotGrid {
     initialBuyAmountRaw: value.initialBuyAmountRaw,
     initialBuyLimitPriceBch: value.initialBuyLimitPriceBch,
     initialBuyPending: value.initialBuyPending,
+    fromHeldTokens: value.fromHeldTokens === true,
     cashBalanceSats: value.cashBalanceSats,
     lots: parsedLots,
     trades: parsedTrades.map((trade) => statusValue === 'executing' && trade.status === 'pending'
@@ -2638,6 +2640,7 @@ function openLimitOrder(asset: AssetItem, tab: TradeSheetTab = 'create') {
   autoSpotGridHighUsd.value = '';
   autoSpotGridQuantity.value = String(AUTO_GRID_DEFAULT_INTERVALS);
   autoSpotGridInvestmentUsd.value = '';
+  autoSpotGridHeldTokens.value = '';
   autoSpotGridTakeProfitPercent.value = AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT;
   autoSpotGridStopLossPercent.value = AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT;
   autoSpotGridTradeToleranceBpsValue.value = AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS;
@@ -6001,6 +6004,7 @@ function showRunningAfterCreate(kind: 'order' | 'grid') {
     limitOrderFormError.value = '';
   } else {
     autoSpotGridInvestmentUsd.value = '';
+    autoSpotGridHeldTokens.value = '';
     autoSpotGridConsent.value = false;
     autoSpotGridFormError.value = '';
   }
@@ -7310,7 +7314,14 @@ async function createAutoSpotGrid() {
   try {
     const lowPriceUsd = parseFixedDecimal(autoSpotGridLowUsd.value, GRID_PRICE_DECIMALS);
     const highPriceUsd = parseFixedDecimal(autoSpotGridHighUsd.value, GRID_PRICE_DECIMALS);
-    const investmentUsdCents = parseFixedDecimal(autoSpotGridInvestmentUsd.value, 2);
+    const heldText = autoSpotGridHeldTokens.value.trim();
+    const heldRaw = heldText ? parseTokenAmount(heldText, asset.decimals) : 0n;
+    if (heldRaw === null) throw new Error('Enter a valid token amount');
+    const fromHeldTokens = heldRaw > 0n;
+    // With your own tokens the BCH is optional: it only funds extra dip buys.
+    let investmentUsdCents = fromHeldTokens && !autoSpotGridInvestmentUsd.value.trim()
+      ? 0n
+      : parseFixedDecimal(autoSpotGridInvestmentUsd.value, 2);
     const takeProfitHundredths = parseFixedDecimal(autoSpotGridTakeProfitPercent.value, 2);
     const stopLossHundredths = parseFixedDecimal(autoSpotGridStopLossPercent.value, 2);
     if (!AUTO_GRID_TRADE_TOLERANCE_OPTIONS.some((value) => value === autoSpotGridTradeToleranceBpsValue.value)) {
@@ -7340,13 +7351,17 @@ async function createAutoSpotGrid() {
       (currentPriceBchScaled * (10_000n + AUTO_GRID_ENTRY_SLIPPAGE_BPS) + 9_999n) / 10_000n,
       highPriceBchScaled,
     ].reduce((lowest, price) => price < lowest ? price : lowest);
-    const investmentSats = usdCentsToSats(investmentUsdCents, bchUsdRate);
+    const bchSats = usdCentsToSats(investmentUsdCents, bchUsdRate);
+    const heldValueSats = tokenAmountValueSats(heldRaw, marketPriceSatsPerUnit);
+    if (fromHeldTokens && heldValueSats <= 0n) throw new Error('These tokens are worth too little to trade');
+    const investmentSats = bchSats + heldValueSats;
     if (investmentSats <= 0n) throw new Error('Investment amount is too small to convert to BCH');
+    if (fromHeldTokens) investmentUsdCents = satsToUsdCents(investmentSats, bchUsdRate);
     const initialBuyBudgetSats = investmentSats / 2n;
     const buyBudgetPerLevelSats = (investmentSats - initialBuyBudgetSats) / BigInt(gridQuantity);
     const initialBuyAmountRaw = tokenAmountForBchBudgetSats(initialBuyBudgetSats, initialBuyLimitPriceBch, asset.decimals);
     const smallestGridBuyAmount = tokenAmountForBchBudgetSats(buyBudgetPerLevelSats, highPriceBchScaled, asset.decimals);
-    if (initialBuyAmountRaw <= 0n || smallestGridBuyAmount <= 0n) {
+    if (!fromHeldTokens && (initialBuyAmountRaw <= 0n || smallestGridBuyAmount <= 0n)) {
       const minimumSats = minAutoSpotGridInvestmentSats({
         marketPriceBchScaled: currentPriceBchScaled,
         highPriceBchScaled,
@@ -7367,30 +7382,45 @@ async function createAutoSpotGrid() {
       .filter(({ price, index }) => index > 0 && price > marketPriceUsdScaled)
       .map(({ index }) => index);
     if (initialSellLevelIndices.length === 0) initialSellLevelIndices.push(gridQuantity);
-
     const utxos = await wallet.getUtxos();
+    if (fromHeldTokens && heldRaw > unlockedTokenAmount(utxos.reduce((sum, utxo) => utxo.token && !utxo.token.nft && utxo.token.category === asset.category ? sum + BigInt(utxo.token.amount) : sum, 0n), asset.category)) {
+      throw new Error('You do not have that many tokens free. Some may be reserved by orders or grids');
+    }
     const availableBchSats = utxos.reduce((sum, utxo) => !utxo.token ? sum + BigInt(utxo.satoshis) : sum, 0n);
     const spendableBchSats = availableForNewAutoSpotGridSats(availableBchSats, activeWalletName.value);
-    if (investmentSats > spendableBchSats) {
+    if (bchSats > spendableBchSats) {
       throw new Error(`Investment exceeds ${formatBchFromSats(spendableBchSats)} BCH available for a new grid after existing order reserves and the miner-fee buffer`);
     }
 
+    const feesReservedSats = reservedLimitOrderBchSatsForAutoGrid(activeWalletName.value)
+      + reservedAutoSpotGridBchSats(activeWalletName.value)
+      + autopilotReservedBchSats(activeWalletName.value)
+      + AUTO_GRID_INITIAL_FEE_BUFFER_SATS;
+    if (fromHeldTokens && availableBchSats < feesReservedSats) {
+      throw new Error(`Selling needs about ${formatBchFromSats(AUTO_GRID_INITIAL_FEE_BUFFER_SATS)} BCH free for miner fees`);
+    }
+
     const sizing = await import('./lib/defi/cauldronLimitOrders');
+    let depthNote = '';
+    if (!fromHeldTokens) {
     const initialFit = await sizing.previewSafeTradeSize(asset.category, 'buy', initialBuyAmountRaw, initialBuyLimitPriceBch, asset.decimals);
     if (initialFit.tokenRaw === 0n) {
       throw new Error(`The initial buy cannot execute right now. ${initialFit.message ?? ''}`);
     }
-    let depthNote = '';
     if (needsAnotherPart(initialBuyAmountRaw, initialFit.tokenRaw)) {
       depthNote += `\n\nTHIN POOL: only about ${formatTokenAmount(initialFit.tokenRaw, asset.decimals)} of ${formatTokenAmount(initialBuyAmountRaw, asset.decimals)} (${formatBchFromSats(initialFit.bchSats)} BCH) fits now. The grid will likely start with just that part and keep the rest as BCH.`;
     }
+    }
     const levelQuote = await sizing.quoteCauldronTrade(asset.category, 'buy', smallestGridBuyAmount, asset.decimals);
-    if (levelQuote.kind === 'ok' && BigInt(levelQuote.impactBps) > BigInt(autoSpotGridTradeToleranceBpsValue.value)) {
+    if (!fromHeldTokens && levelQuote.kind === 'ok' && BigInt(levelQuote.impactBps) > BigInt(autoSpotGridTradeToleranceBpsValue.value)) {
       depthNote += `\n\nEach grid buy would have about ${formatFixedDecimal(BigInt(levelQuote.impactBps), 2)}% price impact, more than your fill tolerance, so level buys may fill only partly. A smaller investment, more intervals or a deeper pool helps.`;
     }
 
+    const heldLots = fromHeldTokens ? makeAutoGridLots(heldRaw, heldValueSats, initialSellLevelIndices, []) : [];
     const startConfirmed = window.confirm(
-      `Starting this grid buys up to about $${formatFixedDecimal(satsToUsdCents(initialBuyBudgetSats, bchUsdRate), 2)} (${formatBchFromSats(initialBuyBudgetSats)} BCH) of ${asset.displayName} right away, at up to 2% above the current price.${depthNote}\n\nThe other half stays as BCH for grid buys.\n\nLevel trades may fill up to ${autoSpotGridTradeToleranceBpsValue.value / 100}% beyond the trigger in the safe direction. Take profit or stop loss will sell all grid-held tokens and end the grid for good. When you stop a grid later, you can choose to keep the tokens or sell them to BCH.\n\nStart now?`,
+      fromHeldTokens
+        ? `This grid takes ${formatTokenAmount(heldRaw, asset.decimals)} of your ${asset.displayName} and sells it in ${heldLots.length} part${heldLots.length === 1 ? '' : 's'} as the price rises to each level. Nothing is bought or sold right now. After that it buys and sells as usual, using ${formatBchFromSats(bchSats)} BCH plus what the sales bring in.\n\nTake profit or stop loss will sell ALL the grid's tokens, including the ones you put in, and end the grid.\n\nStart now?`
+        : `Starting this grid buys up to about $${formatFixedDecimal(satsToUsdCents(initialBuyBudgetSats, bchUsdRate), 2)} (${formatBchFromSats(initialBuyBudgetSats)} BCH) of ${asset.displayName} right away, at up to 2% above the current price.${depthNote}\n\nThe other half stays as BCH for grid buys.\n\nLevel trades may fill up to ${autoSpotGridTradeToleranceBpsValue.value / 100}% beyond the trigger in the safe direction. Take profit or stop loss will sell all grid-held tokens and end the grid for good. When you stop a grid later, you can choose to keep the tokens or sell them to BCH.\n\nStart now?`,
     );
     if (!startConfirmed) throw new Error('Grid not started. Nothing was bought.');
 
@@ -7417,18 +7447,21 @@ async function createAutoSpotGrid() {
       lastPriceBchScaled: currentPriceBchScaled.toString(),
       priceScaleDecimals: GRID_PRICE_DECIMALS,
       initialSellLevelIndices,
-      initialBuyAmountRaw: initialBuyAmountRaw.toString(),
+      initialBuyAmountRaw: (fromHeldTokens ? heldRaw : initialBuyAmountRaw).toString(),
       initialBuyLimitPriceBch: formatFixedDecimal(initialBuyLimitPriceBch, LIMIT_PRICE_DECIMALS),
-      initialBuyPending: true,
-      cashBalanceSats: investmentSats.toString(),
-      lots: [],
+      initialBuyPending: !fromHeldTokens,
+      fromHeldTokens,
+      cashBalanceSats: bchSats.toString(),
+      lots: heldLots,
       trades: [],
       status: 'active',
       createdAt: Date.now(),
       updatedAt: Date.now(),
       lastPriceUsdScaled: marketPriceUsdScaled.toString(),
       lastPnlSats: '0',
-      message: 'Starting balanced grid; the initial token allocation may execute within the 2% entry limit.',
+      message: fromHeldTokens
+        ? 'Watching to sell your tokens as the price rises'
+        : 'Starting balanced grid; the initial token allocation may execute within the 2% entry limit.',
       transactionIds: [],
     };
     autoSpotGrids.value = [grid, ...autoSpotGrids.value];
@@ -8009,6 +8042,9 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
             : 0n;
           if (amountRaw > 0n && maxSpendAtLimitSats(amountRaw, limitPriceBchScaled, grid.decimals) <= orderBudgetSats) {
             action = { kind: 'buy', amountRaw, limitPriceBchScaled, lot: { id: '', buyLevelIndex: crossedBuyLevel.index, sellLevelIndex: crossedBuyLevel.index + 1, amountRaw: '', costSats: '', status: 'holding', buyTransactionIds: [] } };
+          } else if (grid.fromHeldTokens) {
+            // No sale has funded this buy yet. The sell side keeps running.
+            holdNote = 'Not enough grid BCH for this buy; waiting for a sale';
           } else {
             updateAutoSpotGrid(grid.id, {
               status: 'failed',
@@ -17375,12 +17411,28 @@ onBeforeUnmount(() => {
                   <template v-else>Custom settings (see Advanced).</template>
                   Examples, not advice.
                 </p>
-                <p v-if="autoSpotGridFeeWarning" class="hint hint-warn">{{ autoSpotGridFeeWarning }}</p>
+                <p v-if="!autoSpotGridHeldTokens.trim() && autoSpotGridFeeWarning" class="hint hint-warn">{{ autoSpotGridFeeWarning }}</p>
               </div>
 
               <!-- 2. Amount -->
               <div class="field">
-                <label for="auto-grid-investment">Amount to invest (USD)</label>
+                <label for="auto-grid-held">Sell tokens you already hold (optional)</label>
+                <input id="auto-grid-held" v-model="autoSpotGridHeldTokens" inputmode="decimal" autocomplete="off" :placeholder="limitOrderAsset?.symbol || 'Token amount'" />
+                <div class="quick-chips" aria-label="Use part of your tokens">
+                  <button
+                    v-for="percentage in [25, 50, 75, 100]"
+                    :key="percentage"
+                    type="button"
+                    class="mini-btn"
+                    :disabled="limitOrderSellAvailableRaw === 0n"
+                    @click="autoSpotGridHeldTokens = formatFixedDecimal(limitOrderSellAvailableRaw * BigInt(percentage) / 100n, limitOrderAsset?.decimals ?? 0)"
+                  >{{ percentage === 100 ? 'Max' : `${percentage}%` }}</button>
+                </div>
+                <p v-if="autoSpotGridHeldTokens.trim()" class="hint">No buy at the start. These sell as the price rises; BCH below is optional.</p>
+              </div>
+
+              <div class="field">
+                <label for="auto-grid-investment">{{ autoSpotGridHeldTokens.trim() ? 'Extra BCH for dip buys (USD, optional)' : 'Amount to invest (USD)' }}</label>
                 <input
                   id="auto-grid-investment"
                   v-model="autoSpotGridInvestmentUsd"
@@ -17403,7 +17455,7 @@ onBeforeUnmount(() => {
                 <p v-else-if="autoSpotGridSpendableBchSats !== null" class="hint">
                   Available: {{ formatBchFromSats(autoSpotGridSpendableBchSats) }} BCH (≈ ${{ formatFixedDecimal(autoSpotGridAvailableUsdCents ?? 0n, 2) }}) after order reserves and a {{ formatBchFromSats(AUTO_GRID_INITIAL_FEE_BUFFER_SATS) }} BCH fee buffer.
                 </p>
-                <div v-if="autoSpotGridMinimum && (autoSpotGridMinimum.belowMinimum || autoSpotGridMinimum.shortSats > 0n)" class="auto-grid-minimum is-short" aria-live="polite">
+                <div v-if="!autoSpotGridHeldTokens.trim() && autoSpotGridMinimum && (autoSpotGridMinimum.belowMinimum || autoSpotGridMinimum.shortSats > 0n)" class="auto-grid-minimum is-short" aria-live="polite">
                   <p class="hint">
                     <template v-if="autoSpotGridMinimum.shortSats > 0n">Not enough spendable BCH: about ${{ autoSpotGridMinimum.shortUsd }} short of the ${{ autoSpotGridMinimum.minimumUsd }} minimum for {{ autoSpotGridMinimum.quantity }} levels.</template>
                     <template v-else-if="autoSpotGridMinimum.maxIntervals < 2">Too small even for 2 levels on this token (minimum ${{ autoSpotGridMinimum.minimumUsd }}).</template>
@@ -17421,7 +17473,7 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- 3. What will happen -->
-              <div v-if="autoSpotGridPlanSummary" class="grid-summary" aria-live="polite">
+              <div v-if="!autoSpotGridHeldTokens.trim() && autoSpotGridPlanSummary" class="grid-summary" aria-live="polite">
                 <p v-if="autoSpotGridPlanSummary.rangeState !== 'inside'" class="hint limit-order-error">
                   The price is {{ autoSpotGridPlanSummary.rangeState === 'below' ? 'below' : 'above' }} your range, so the grid can't start. Pick a style again or widen the range in Advanced.
                 </p>

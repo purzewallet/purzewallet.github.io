@@ -71,6 +71,8 @@ export interface AutoSpotGrid {
   initialBuyAmountRaw: string;
   initialBuyLimitPriceBch: string;
   initialBuyPending: boolean;
+  /** Started with tokens the wallet already held: no initial buy, and a buy it cannot afford yet just waits. */
+  fromHeldTokens?: boolean;
   cashBalanceSats: string;
   lots: AutoSpotGridLot[];
   trades: AutoSpotGridTrade[];

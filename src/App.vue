@@ -71,6 +71,8 @@ import { planAutopilotFundChange, planGridFundChange } from './lib/defi/fundEdit
 import { useNostrVault } from './composables/useNostrVault';
 import { NOTIFICATION_SETTINGS_STORAGE_KEY, useNotificationCenter } from './composables/useNotificationCenter';
 import { getDisplayHost, useWcDappHistory } from './composables/useWcDappHistory';
+import { getDappOpenUrl } from './data/dapps';
+import DappSessionActions from './components/DappSessionActions.vue';
 import { useWcConnectionProposals } from './composables/useWcConnectionProposals';
 import type { ImportCandidate } from './lib/duplicateWallet';
 import { duplicateToast, normalizeMnemonic, normalizePrivateKey, parseWalletId, samePathWarning, splitPath } from './lib/walletIdentity';
@@ -11039,6 +11041,18 @@ async function refreshWalletListFigures(force = false) {
   await refreshAllWalletBalances();
 }
 
+// Wallet picker on a connected dApp row. WalletConnect sessions follow the active wallet;
+// WizardConnect sessions stay with the wallet they were paired with.
+async function switchWalletForSession(dappName: string, walletName: string) {
+  if (!walletNames.value.includes(walletName)) return;
+  try {
+    await onActiveWalletChange(walletName);
+    status.value = `Switched to ${walletName}. If ${dappName} still shows the old wallet, refresh it or connect again.`;
+  } catch (error) {
+    status.value = error instanceof Error ? error.message : 'Could not switch wallet';
+  }
+}
+
 async function onActiveWalletChange(value: string) {
   activeWalletName.value = value;
   await loadActiveWallet(value);
@@ -15777,21 +15791,36 @@ onBeforeUnmount(() => {
             <span class="wc-sessions-title">Sessions</span>
             <span class="chip">{{ wcSessionCount + wizard.sessions.value.length }}</span>
           </div>
-          <WizardConnectSessions :sessions="wizard.sessions.value" :activity="wizard.activity.value" :show-activity-log="connectProtocol === 'wizardconnect'" @disconnect="wizard.disconnect" />
+          <WizardConnectSessions :sessions="wizard.sessions.value" :activity="wizard.activity.value" :show-activity-log="connectProtocol === 'wizardconnect'" @disconnect="wizard.disconnect" :wallet-names="walletNames" :active-wallet-name="activeWalletName" @switch-wallet="(session, name) => switchWalletForSession(session.dappName, name)" />
           <ul class="session-list" v-if="wcSessionViews.length > 0">
-            <li v-for="session in wcSessionViews" :key="`session-${session.topic}`" class="session-row">
+            <li v-for="session in wcSessionViews" :key="`session-${session.topic}`" class="wc-recent-row">
+              <span class="session-row wc-recent-top">
               <span class="dapp-avatar" aria-hidden="true">
                 <img v-if="session.peerIcon" :src="session.peerIcon" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
                 <span v-else>{{ (session.peerName || '?').charAt(0).toUpperCase() }}</span>
               </span>
-              <span class="session-main">
+              <component
+                :is="getDappOpenUrl(session.peerUrl, session.peerName) ? 'a' : 'span'"
+                class="session-main session-link"
+                :href="getDappOpenUrl(session.peerUrl, session.peerName) || undefined"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 <span class="session-name">{{ session.peerName }} <span class="chip chip-line" title="WalletConnect" aria-label="WalletConnect session">WC</span></span>
                 <span class="session-host">{{ session.host }}</span>
-              </span>
+              </component>
               <span class="status-pill" :class="session.inSync ? 'ok' : 'warn'">{{ session.inSync ? 'In sync' : 'Out of sync' }}</span>
               <button type="button" class="mini-btn" :aria-label="`Disconnect ${session.peerName}`" title="Disconnect" @click="disconnectSession(session.topic)">
                 <FontAwesomeIcon :icon="['fas', 'xmark']" />
               </button>
+              </span>
+              <DappSessionActions
+                :dapp-name="session.peerName"
+                :url="getDappOpenUrl(session.peerUrl, session.peerName)"
+                :wallet-names="walletNames"
+                :active-wallet-name="activeWalletName"
+                @switch-wallet="(name) => switchWalletForSession(session.peerName, name)"
+              />
             </li>
           </ul>
           <button v-if="!wcHasOutOfSyncSession && wcSessionViews.length > 0" type="button" class="btn btn-ghost btn-block" :disabled="isResyncingWc" @click="resyncWalletConnectSessions">

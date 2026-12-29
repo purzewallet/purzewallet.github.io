@@ -15,3 +15,19 @@ export const getDappByUrl = (url?: string) => {
   try { return url ? getDappByDomain(new URL(url).hostname) : undefined; } catch { return undefined; }
 };
 export const getAllCategories = () => [...new Set(dapps.map((d) => d.category))];
+
+/**
+ * Where "Open" on a connected session should go. Prefers the dApp's own http(s) address. Some dApps
+ * (e.g. Kepler over WizardConnect) send only a name, so fall back to the curated catalog entry with
+ * exactly that name. The name is self-reported, so this only ever yields our curated URL.
+ */
+export const getDappOpenUrl = (url?: string, name?: string): string => {
+  try {
+    const parsed = new URL(url ?? '');
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+  } catch {
+    // No usable address from the dApp.
+  }
+  const wanted = (name ?? '').trim().toLowerCase();
+  return dapps.find((d) => d.name.toLowerCase() === wanted)?.deepLink ?? '';
+};

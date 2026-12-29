@@ -8180,3 +8180,10 @@ a.token-logo-link:active {
 .settings-screen .btn:not(.btn-small) { min-height: 40px; padding-top: 8px; padding-bottom: 8px; font-size: 14px; }
 .settings-screen .wc-section-title { font-size: 14px; }
 .settings-screen summary { font-size: 13px; }
+
+/* Connected dApp rows: tapping the name opens the dApp. */
+.session-link {
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}

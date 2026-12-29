@@ -288,7 +288,8 @@ console.log('Auto spot-grid self-test passed');
 // Balanced levels scale with the amount so rounds are not eaten by miner fees
 {
   if (balancedAutoSpotGridIntervals(null, 15, 50) !== 6) throw new Error('default levels');
-  if (balancedAutoSpotGridIntervals(550_000n, 15, 50) !== 3) throw new Error('small amount should use 3 levels');
+  if (balancedAutoSpotGridIntervals(270_000n, 15, 50) !== 3) throw new Error('small amount should use 3 levels');
+  if (balancedAutoSpotGridIntervals(550_000n, 15, 50) !== 4) throw new Error('mid amount should use 4 levels');
   if (balancedAutoSpotGridIntervals(3_000_000n, 15, 50) !== 6) throw new Error('large amount should use 6 levels');
   if (autoSpotGridRoundGainSats(550_000n, 10, 300, 100) >= AUTO_GRID_ROUND_FEE_SATS) throw new Error('old settings lose to fees');
   if (autoSpotGridRoundGainSats(550_000n, 3, 1000, 50) < AUTO_GRID_ROUND_FEE_SATS * 2n) throw new Error('new settings cover fees');

@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test:limit-orders": "tsx tests/limitOrders.selftest.ts",
     "test:auto-grid": "tsx tests/autoSpotGrid.selftest.ts",
+    "test:grid-engine": "tsx tests/gridEngine.selftest.ts",
     "test:dust": "tsx tests/dustCleanup.selftest.ts",
     "test:autopilot": "tsx tests/autopilot.selftest.ts",
     "test:autopilot-resume": "tsx tests/autopilotResume.selftest.ts",

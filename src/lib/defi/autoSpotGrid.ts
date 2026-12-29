@@ -595,8 +595,8 @@ export function justSoldGridLine(
   return latest?.side === 'sell' ? latest.levelIndex : undefined;
 }
 
-/** Estimated miner fees for one buy plus one sell, the same figure Autopilot plans with. */
-export const AUTO_GRID_ROUND_FEE_SATS = 4_000n;
+/** Estimated miner fees for one buy plus one sell. Autopilot keeps its own, higher figure. */
+export const AUTO_GRID_ROUND_FEE_SATS = 1_500n;
 
 /**
  * What one level's buy and sell earns when both fill at the edge of the fill tolerance. Pool fee and price impact are

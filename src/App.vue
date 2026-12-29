@@ -25,7 +25,8 @@ import PriceDisplayBar from './components/PriceDisplayBar.vue';
 import HistoryClearBar, { type HistoryClearScope } from './components/HistoryClearBar.vue';
 import { buildWalletList, forEachWithLimit, isWalletEmpty, parseWalletFigures, serializeWalletFigures, type SavedWalletFigures, type WalletListFilter, type WalletListRow } from './lib/walletList';
 import { STABLE_DEFAULTS, STABLE_TOKENS, SMUSD_CATEGORY, parseStableRules, stableBuyState, stableTriggers } from './lib/defi/stableGrid';
-import { GRID_MONITOR_GAP_MS, GRID_TRADE_SPACING_MS, gridBelowFloor, gridDropGuard, type GridDropGuard } from './lib/defi/gridSafety';
+import { GRID_MONITOR_GAP_MS, GRID_TRADE_SPACING_MS, gridDropGuard, type GridDropGuard } from './lib/defi/gridSafety';
+import { AUTO_GRID_ENTRY_SLIPPAGE_BPS, applyGridFill, autoSpotGridPnlSummary, exitLimitPrice, gridBuyAction, gridExitReason, gridLadder, gridTradeLimit, gridTriggers, initialBuyLimit, initialSellLevels, makeAutoGridLots, needsAnotherPart, openBuyLevels, pickGridBuy, pickGridSell, seedAction, seedExitReason, type GridAction } from './lib/defi/gridEngine';
 import { assistFindings, applyAssistPatch, AUTOPILOT_FUND_SHARE_CHIPS, fundFromSharePercent, fundSharePercent, projectAutopilotPlan, spendableBreakdown, type AssistFinding } from './lib/defi/autopilotAssist';
 import { tuningSuggestions, type TuningSuggestion } from './lib/autopilotHistory';
 import { autopilotHoldBlocksOrder, observeAutopilot, observeTrading, rebaseGridReference, resumeNeedsAsk, type AutopilotWatch, type TradingWatch } from './lib/defi/autopilotResume';
@@ -63,7 +64,7 @@ import { useCauldron, type CauldronContext } from './composables/useCauldron';
 import { cauldronChainPublicKeyHashes, fetchCauldronPools, mapConcurrent, positionValueSats, publicKeyHashFromAddress, totalValueSats, type CauldronPosition, type CauldronUtxo } from './lib/defi/cauldronPools';
 import { formatFixedDecimal, isLimitPriceTriggered, isTradeWithinLimit, MAX_PRICE_IMPACT_BPS, LIMIT_PRICE_DECIMALS, LIMIT_PRICE_SCALE, limitOrderMarketRelation, limitPriceFromMarketOffset, marketPriceBchScaledFromSatsPerUnit, maxSpendAtLimitSats, parseFixedDecimal, type LimitOrder, type LimitOrderSide } from './lib/defi/limitOrderMath';
 import { CAULDRON_TOKEN_LIST_BROWSE_LIMIT, fetchCauldronPriceHistory, fetchCauldronTokenMarket, fetchCauldronTokens, fetchCauldronTokensByIds, isCauldronTokenId, type CauldronListedToken, type CauldronTokenMarket } from './lib/defi/cauldronTokenList';
-import { autoSpotGridCanStopAndSell, autoSpotGridExitLabel, autoSpotGridHoldingAmountRaw, autoSpotGridExitReason, autoSpotGridPendingTradeExpired, autoSpotGridPendingTriggers, autoSpotGridRangeState, sellFromAutoSpotGridLots, autoSpotGridTradeLimitPrice, autoSpotGridTradeToleranceBps, justSoldGridLine, AUTO_GRID_ROUND_FEE_SATS, autoSpotGridRoundGainSats, balancedAutoSpotGridIntervals, planAutoSpotGrid, AUTO_GRID_ARMED_RETRY_WINDOW_MS, AUTO_GRID_DEFAULT_INTERVALS, AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS, AUTO_GRID_PRESETS, AUTO_GRID_TRADE_TOLERANCE_OPTIONS, autoSpotGridPreset, type AutoSpotGridPresetId, calculateAutoSpotGridPnlSats, calculateGridLevels, GRID_PRICE_DECIMALS, maxAutoSpotGridIntervalsForInvestment, minAutoSpotGridInvestmentSats, LEGACY_GRID_PRICE_DECIMALS, gridPriceBchScaledFromUsd, marketPriceUsdScaledFromSatsPerUnit, satsToUsdCents, suggestAutoSpotGridPriceRange, tokenAmountForBchBudgetSats, tokenAmountValueSats, usdCentsToSats, type AutoSpotGrid, type AutoSpotGridExitReason, type AutoSpotGridLot, type AutoSpotGridPendingTrigger, type AutoSpotGridTrade } from './lib/defi/autoSpotGrid';
+import { autoSpotGridCanStopAndSell, autoSpotGridExitLabel, autoSpotGridHoldingAmountRaw, autoSpotGridPendingTradeExpired, autoSpotGridPendingTriggers, autoSpotGridRangeState, autoSpotGridTradeLimitPrice, autoSpotGridTradeToleranceBps, AUTO_GRID_ROUND_FEE_SATS, autoSpotGridRoundGainSats, balancedAutoSpotGridIntervals, planAutoSpotGrid, AUTO_GRID_ARMED_RETRY_WINDOW_MS, AUTO_GRID_DEFAULT_INTERVALS, AUTO_GRID_DEFAULT_STOP_LOSS_PERCENT, AUTO_GRID_DEFAULT_TAKE_PROFIT_PERCENT, AUTO_GRID_DEFAULT_TRADE_TOLERANCE_BPS, AUTO_GRID_PRESETS, AUTO_GRID_TRADE_TOLERANCE_OPTIONS, autoSpotGridPreset, type AutoSpotGridPresetId, calculateAutoSpotGridPnlSats, calculateGridLevels, GRID_PRICE_DECIMALS, maxAutoSpotGridIntervalsForInvestment, minAutoSpotGridInvestmentSats, LEGACY_GRID_PRICE_DECIMALS, gridPriceBchScaledFromUsd, marketPriceUsdScaledFromSatsPerUnit, satsToUsdCents, suggestAutoSpotGridPriceRange, tokenAmountForBchBudgetSats, tokenAmountValueSats, usdCentsToSats, type AutoSpotGrid, type AutoSpotGridExitReason, type AutoSpotGridLot, type AutoSpotGridPendingTrigger, type AutoSpotGridTrade } from './lib/defi/autoSpotGrid';
 import { fetchPoolTokenReserveRaw, clearPoolTokenReserveCache } from './lib/defi/cauldronPoolDepth';
 import { recommendationCandidates, scoreRecommendation, topRecommendations, type RecommendationResult } from './lib/defi/pickerRecommendation';
 import { AUTOPILOT_BLOCK_AFTER_EXIT_MS, AUTOPILOT_BLOCK_AFTER_NO_FILL_MS, AUTOPILOT_DEFAULT_BUY_TIMEOUT_MINUTES, AUTOPILOT_DEFAULT_MAX_LOSS_PERCENT, AUTOPILOT_DEFAULT_MIN_TVL_BCH, AUTOPILOT_DEFAULT_PATIENCE_HOURS, AUTOPILOT_DEFAULT_ROUND_GAIN_PERCENT, AUTOPILOT_DEFAULT_ROUND_STOP_PERCENT, AUTOPILOT_DEFAULT_TARGET_PERCENT, AUTOPILOT_ENTRY_PREMIUM_BPS, AUTOPILOT_HISTORY_HOURS_AGO, AUTOPILOT_HISTORY_LIMIT, AUTOPILOT_LOW_TVL_WARNING_SATS, AUTOPILOT_MIN_24H_MOVE_PERCENT, AUTOPILOT_MIN_POOL_SUPPLY_SHARE_PERCENT, AUTOPILOT_ROUND_FEE_SATS, autopilotBuyAccounting, autopilotBuyLimitPriceScaled, autopilotOrderNeedsRecovery, autopilotSellAccounting, canAllowBelowMinTvl, autopilotConfigFromSettings, autopilotInputFromConfig, autopilotExitLimitPriceScaled, canEditAutopilotRun, parseAutopilotEdit, autopilotSellLimitPriceScaled, autopilotSettingsFromConfig, averagePriceScaled, decideAutopilotSell, evaluateAutopilotCandidate, formatSharePercent, hasBuyTimedOut, holdingValueSats, isAutopilotGoalReached, isQuietCandidate, isAutopilotTokenBlocked, lossCapFloorSats, matchAutopilotPreset, parseAutopilotSettings, parseStoredAutopilotRun, poolSupplySharePercent, pruneAutopilotBlocked, rankAutopilotCandidates, scoreAutopilotHistory, sortByMovement, suggestAutopilotPresets, targetGainSats, topMoverCategories, type AutopilotCandidate, type AutopilotPreset, type AutopilotPresetId, type AutopilotRoundOutcome, type AutopilotRoundRecord, type AutopilotRun, type AutopilotSettings, type AutopilotSettingsInput } from './lib/defi/autopilot';
@@ -374,10 +375,8 @@ const LIMIT_ORDER_CHECK_INTERVAL_MS = 15_000;
 const MAX_TRADING_WALLETS_IN_FLIGHT = 3;
 const LIMIT_ORDER_RECHECK_AFTER_FILL_MS = 5_000;
 const LIMIT_ORDER_REFERENCE_REFRESH_INTERVAL_MS = 60_000;
-const AUTO_GRID_ENTRY_SLIPPAGE_BPS = 200n;
 // While a grid trade is waiting for the quote to clear its limit, look again soon instead of after a full interval.
 const LIMIT_ORDER_PENDING_RECHECK_MS = 5_000;
-const AUTO_GRID_EXIT_SLIPPAGE_BPS = 500n;
 // How long the rest of a split initial buy may stay priced out before the grid starts with what it has.
 const AUTO_GRID_SEED_STALL_MS = 60_000;
 // Autopilot skips a token whose pool can only take less than this share of the round's budget.
@@ -6748,58 +6747,6 @@ async function submitFundSheet(amountSats: bigint) {
   }
 }
 
-function makeAutoGridLots(
-  tokenAmountRaw: bigint,
-  costSats: bigint,
-  sellLevelIndices: number[],
-  transactionIds: string[],
-): AutoSpotGridLot[] {
-  const maxLots = BigInt(sellLevelIndices.length);
-  const lotCount = Math.min(
-    sellLevelIndices.length,
-    Number(tokenAmountRaw < maxLots ? tokenAmountRaw : maxLots),
-    Number(costSats < maxLots ? costSats : maxLots),
-  );
-  if (lotCount <= 0) throw new Error('The initial token allocation is too small to distribute across the grid');
-  let remainingAmount = tokenAmountRaw;
-  let remainingCost = costSats;
-  return sellLevelIndices.slice(0, lotCount).map((sellLevelIndex, index) => {
-    const remainingSlots = BigInt(lotCount - index);
-    const amountRaw = index === lotCount - 1 ? remainingAmount : remainingAmount / remainingSlots;
-    const lotCostSats = index === lotCount - 1 ? remainingCost : remainingCost / remainingSlots;
-    remainingAmount -= amountRaw;
-    remainingCost -= lotCostSats;
-    return {
-      id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`,
-      buyLevelIndex: null,
-      sellLevelIndex,
-      amountRaw: amountRaw.toString(),
-      costSats: lotCostSats.toString(),
-      status: 'holding',
-      buyTransactionIds: transactionIds,
-    };
-  });
-}
-
-function addToGridLot(lot: AutoSpotGridLot, added: AutoSpotGridLot): AutoSpotGridLot {
-  return {
-    ...lot,
-    amountRaw: (BigInt(lot.amountRaw) + BigInt(added.amountRaw)).toString(),
-    costSats: (BigInt(lot.costSats) + BigInt(added.costSats)).toString(),
-    buyTransactionIds: [...lot.buyTransactionIds, ...added.buyTransactionIds],
-  };
-}
-
-/** A split buy is complete once no more than 5% of it is left, the same tolerance as a full buy. */
-function needsAnotherPart(requestedRaw: bigint, boughtRaw: bigint): boolean {
-  return (requestedRaw - boughtRaw) * 20n > requestedRaw;
-}
-
-/** Execution limit for a grid level trade: the level price, relaxed by the trade tolerance in the safe direction. */
-function gridTradeLimitBchScaled(side: LimitOrderSide, levelPriceBchScaled: bigint, toleranceBps: number): bigint {
-  return autoSpotGridTradeLimitPrice(side, levelPriceBchScaled, toleranceBps);
-}
-
 function autoSpotGridLimitOrder(
   grid: AutoSpotGrid,
   side: LimitOrderSide,
@@ -6822,32 +6769,6 @@ function autoSpotGridLimitOrder(
     updatedAt: Date.now(),
     transactionIds: [],
   };
-}
-
-type AutoSpotGridPnlSummary = {
-  totalSats: bigint;
-  realizedSats: bigint;
-  unrealizedSats: bigint;
-  percent: number | null;
-};
-
-/** Total P/L (as last checked), split into profit already locked in by sold lots and the rest still riding on held tokens. */
-function autoSpotGridPnlSummary(grid: AutoSpotGrid): AutoSpotGridPnlSummary | null {
-  if (grid.lastPnlSats === undefined) return null;
-  let totalSats: bigint;
-  try {
-    totalSats = BigInt(grid.lastPnlSats);
-  } catch {
-    return null;
-  }
-  let realizedSats = 0n;
-  for (const lot of grid.lots) {
-    if (lot.status !== 'sold' || lot.proceedsSats === undefined) continue;
-    realizedSats += BigInt(lot.proceedsSats) - BigInt(lot.costSats);
-  }
-  const investmentSats = Number(BigInt(grid.investmentSats));
-  const percent = investmentSats > 0 ? (Number(totalSats) / investmentSats) * 100 : null;
-  return { totalSats, realizedSats, unrealizedSats: totalSats - realizedSats, percent };
 }
 
 function gridPnlSatsText(sats: bigint): string {
@@ -7058,7 +6979,7 @@ function autoSpotGridBuyEstimateRaw(grid: AutoSpotGrid, priceUsdScaled: bigint):
     const cashSats = BigInt(grid.cashBalanceSats);
     const budgetSats = cashSats < budgetPerLevelSats ? cashSats : budgetPerLevelSats;
     if (budgetSats <= 0n) return null;
-    const limitPriceBchScaled = gridTradeLimitBchScaled(
+    const limitPriceBchScaled = autoSpotGridTradeLimitPrice(
       'buy',
       gridPriceBchScaledFromUsd(priceUsdScaled, rate),
       autoSpotGridTradeToleranceBps(grid),
@@ -7388,10 +7309,9 @@ async function createAutoSpotGrid() {
     const highPriceBchScaled = gridPriceBchScaledFromUsd(highPriceUsd, bchUsdRate);
     const stableRules = autoSpotGridStable.value && asset.category !== SMUSD_CATEGORY ? parseStableRules(autoSpotGridStableRules.value) : undefined;
     if (autoSpotGridStable.value && !stableRules) throw new Error('Stable prices must be: pause below < buy at or under < sell at or over');
-    const initialBuyLimitPriceBch = stableRules ? gridPriceBchScaledFromUsd(parseFixedDecimal(stableRules.buyMax, GRID_PRICE_DECIMALS), bchUsdRate) : [
-      (currentPriceBchScaled * (10_000n + AUTO_GRID_ENTRY_SLIPPAGE_BPS) + 9_999n) / 10_000n,
-      highPriceBchScaled,
-    ].reduce((lowest, price) => price < lowest ? price : lowest);
+    const initialBuyLimitPriceBch = stableRules
+      ? gridPriceBchScaledFromUsd(parseFixedDecimal(stableRules.buyMax, GRID_PRICE_DECIMALS), bchUsdRate)
+      : initialBuyLimit(currentPriceBchScaled, highPriceBchScaled);
     const bchSats = usdCentsToSats(investmentUsdCents, bchUsdRate);
     const heldValueSats = tokenAmountValueSats(heldRaw, marketPriceSatsPerUnit);
     if (fromHeldTokens && heldValueSats <= 0n) throw new Error('These tokens are worth too little to trade');
@@ -7418,11 +7338,7 @@ async function createAutoSpotGrid() {
       );
     }
 
-    const initialSellLevelIndices = levels
-      .map((price, index) => ({ price, index }))
-      .filter(({ price, index }) => index > 0 && price > marketPriceUsdScaled)
-      .map(({ index }) => index);
-    if (initialSellLevelIndices.length === 0) initialSellLevelIndices.push(gridQuantity);
+    const initialSellLevelIndices = initialSellLevels(levels, marketPriceUsdScaled, gridQuantity);
     const utxos = await wallet.getUtxos();
     if (fromHeldTokens && heldRaw > unlockedTokenAmount(utxos.reduce((sum, utxo) => utxo.token && !utxo.token.nft && utxo.token.category === asset.category ? sum + BigInt(utxo.token.amount) : sum, 0n), asset.category)) {
       throw new Error('You do not have that many tokens free. Some may be reserved by orders or grids');
@@ -7892,18 +7808,10 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
   }
   limitOrderBchUsdRate.value = bchUsdRate;
   const pnlHundredths = (value: string) => parseFixedDecimal(value, 2);
-  let action: {
-    kind: 'seed' | 'buy' | 'sell' | 'exit';
-    amountRaw: bigint;
-    limitPriceBchScaled: bigint;
-    lot?: AutoSpotGridLot;
-    reason?: AutoSpotGridExitReason;
-  } | null = null;
+  let action: GridAction | null = null;
 
   // Take profit, stop loss and manual stop also apply while a split initial buy is still filling.
-  const seedExit = grid.initialBuyPending && (grid.exitReason || !grid.stableRules) && autoSpotGridHoldingAmountRaw(grid) > 0n
-    ? grid.exitReason ?? autoSpotGridExitReason(pnlSats, BigInt(grid.investmentSats), pnlHundredths(grid.takeProfitPercent), pnlHundredths(grid.stopLossPercent))
-    : null;
+  const seedExit = seedExitReason(grid, pnlSats);
   noticeTradingBreak();
   if (seedExit && !isTradingHeld(grid.id)) {
     if (!updateAutoSpotGrid(grid.id, { exitReason: seedExit, initialBuyPending: false })) return false;
@@ -7919,29 +7827,9 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
       updateAutoSpotGrid(grid.id, { message, lastPriceUsdScaled: marketPriceUsdScaled.toString(), lastPnlSats: pnlSats.toString(), trades: grid.trades.filter((trade) => !(trade.status === 'pending' && trade.kind === 'initial')) });
       return false;
     }
-    const seedLimit = grid.stableRules
-      ? gridPriceBchScaledFromUsd(parseFixedDecimal(grid.stableRules.buyMax, GRID_PRICE_DECIMALS), bchUsdRate)
-      : parseFixedDecimal(grid.initialBuyLimitPriceBch, LIMIT_PRICE_DECIMALS);
-    const wanted = BigInt(grid.initialBuyAmountRaw);
-    const half = BigInt(grid.investmentSats) / 2n;
-    const cash = BigInt(grid.cashBalanceSats);
-    const affordable = grid.stableRules ? tokenAmountForBchBudgetSats(cash < half ? cash : half, seedLimit, grid.decimals) : wanted;
-    action = {
-      kind: 'seed',
-      amountRaw: affordable < wanted ? affordable : wanted,
-      limitPriceBchScaled: seedLimit,
-    };
+    action = seedAction(grid, bchUsdRate);
   } else {
-    const lowestLevel = grid.levelPricesBch?.[0];
-    const belowFloor = lowestLevel !== undefined
-      && autoSpotGridHoldingAmountRaw(grid) > 0n
-      && gridBelowFloor(marketPriceBchScaled, lowestLevel, pnlHundredths(grid.stopLossPercent));
-    const exitReason = grid.exitReason ?? (grid.stableRules ? null : autoSpotGridExitReason(
-      pnlSats,
-      BigInt(grid.investmentSats),
-      pnlHundredths(grid.takeProfitPercent),
-      pnlHundredths(grid.stopLossPercent),
-    ) ?? (belowFloor ? 'stop-loss' : null));
+    const exitReason = gridExitReason(grid, marketPriceBchScaled, pnlSats);
     if (exitReason) {
       const gridIdForExit = grid.id;
       if (!grid.exitReason && !isTradingHeld(gridIdForExit) && !updateAutoSpotGrid(gridIdForExit, { exitReason, lastPnlSats: pnlSats.toString() })) return false;
@@ -7959,39 +7847,23 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
         });
         return false;
       }
-      const exitLimitPriceBchScaled = (marketPriceBchScaled * (10_000n - AUTO_GRID_EXIT_SLIPPAGE_BPS)) / 10_000n;
+      const exitLimitPriceBchScaled = exitLimitPrice(marketPriceBchScaled);
       if (exitLimitPriceBchScaled <= 0n) {
         updateAutoSpotGrid(grid.id, { message: 'Could not calculate a safe liquidation limit; retrying' });
         return false;
       }
       action = { kind: 'exit', amountRaw: holdingAmount, limitPriceBchScaled: exitLimitPriceBchScaled, reason: exitReason };
     } else {
-      let levels: bigint[];
-      let levelPricesBch: bigint[];
-      let marketTriggerPrice: bigint;
-      let previousTriggerPrice: bigint;
+      let ladder: ReturnType<typeof gridLadder>;
       try {
-        levels = calculateGridLevels(
-          parseFixedDecimal(grid.lowPriceUsd, GRID_PRICE_DECIMALS),
-          parseFixedDecimal(grid.highPriceUsd, GRID_PRICE_DECIMALS),
-          grid.gridQuantity,
-        );
-        levelPricesBch = grid.levelPricesBch
-          ? grid.levelPricesBch.map(BigInt)
-          : levels.map((level) => gridPriceBchScaledFromUsd(level, bchUsdRate));
-        marketTriggerPrice = grid.levelPricesBch ? marketPriceBchScaled : marketPriceUsdScaled;
-        previousTriggerPrice = grid.levelPricesBch
-          ? BigInt(grid.lastPriceBchScaled ?? marketPriceBchScaled.toString())
-          : BigInt(grid.lastPriceUsdScaled ?? marketPriceUsdScaled.toString());
+        ladder = gridLadder(grid, { usd: marketPriceUsdScaled, bch: marketPriceBchScaled, bchUsdRate });
       } catch (error) {
         updateAutoSpotGrid(grid.id, { status: 'failed', message: `Invalid saved grid range: ${error instanceof Error ? error.message : String(error)}` });
         return false;
       }
-      // Stable grids trigger in USD, clamped to their rules; others use the saved ladder.
+      const { levelPricesBch, marketTriggerPrice, previousTriggerPrice } = ladder;
+      const { triggers, toBch, buysPaused } = gridTriggers(grid, ladder, { usd: marketPriceUsdScaled, bchUsdRate });
       const rules = grid.stableRules;
-      const triggers = rules ? stableTriggers(levels, rules, autoSpotGridTradeToleranceBps(grid)) : { buy: levelPricesBch, sell: levelPricesBch };
-      const toBch = (price: bigint) => rules ? gridPriceBchScaledFromUsd(price, bchUsdRate) : price;
-      const buysPaused = !!rules && stableBuyState(marketPriceUsdScaled, rules) === 'paused';
       if (buysPaused) holdNote = `Buys paused: price is under $${rules!.pauseBelow}, check the peg`;
       if (buysPaused && grid.message !== holdNote) pushNotification('tradingActivity', `${grid.displayName}: ${holdNote}`);
       const pendingTrade = grid.trades.find((trade) => trade.status === 'pending' && trade.kind === 'grid');
@@ -8023,11 +7895,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
             action = {
               kind: pendingTrade.side,
               amountRaw: BigInt(pendingTrade.amountRaw),
-              limitPriceBchScaled: gridTradeLimitBchScaled(
-                pendingTrade.side,
-                toBch(triggers[pendingTrade.side][levelIndex]),
-                autoSpotGridTradeToleranceBps(grid),
-              ),
+              limitPriceBchScaled: gridTradeLimit(grid, pendingTrade.side, toBch(triggers[pendingTrade.side][levelIndex])),
               ...(pendingTrade.side === 'buy'
                 ? {
                   lot: {
@@ -8052,7 +7920,7 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
         storedGuard,
         previousTriggerPrice,
         marketTriggerPrice,
-        [...new Set(triggers.buy.filter((_, index) => index < grid!.gridQuantity && !grid!.lots.some((lot) => lot.status === 'holding' && lot.buyLevelIndex === index)))],
+        openBuyLevels(grid, triggers.buy),
         Date.now(),
       );
       if (guard) gridDropGuards.set(grid.id, guard);
@@ -8060,54 +7928,22 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
       if (guard && !guard.released) holdNote = 'Price is falling through several levels; grid buys wait until it steadies';
       const buyReference = guard ? guard.from : previousTriggerPrice;
       if (!action && upward) {
-        const lot = grid.lots
-          .filter((candidate) =>
-            candidate.status === 'holding'
-            && triggers.sell[candidate.sellLevelIndex] !== undefined
-            && previousTriggerPrice < triggers.sell[candidate.sellLevelIndex]
-            && marketTriggerPrice >= triggers.sell[candidate.sellLevelIndex],
-          )
-          .sort((a, b) => a.sellLevelIndex - b.sellLevelIndex)[0];
+        const lot = pickGridSell(grid, triggers.sell, previousTriggerPrice, marketTriggerPrice);
         if (lot) {
           action = {
             kind: 'sell',
             amountRaw: BigInt(lot.amountRaw),
-            limitPriceBchScaled: gridTradeLimitBchScaled(
-              'sell',
-              toBch(triggers.sell[lot.sellLevelIndex]),
-              autoSpotGridTradeToleranceBps(grid),
-            ),
+            limitPriceBchScaled: gridTradeLimit(grid, 'sell', toBch(triggers.sell[lot.sellLevelIndex])),
             lot,
           };
         }
       }
       if (!action && !holdNote && marketTriggerPrice < buyReference) {
-        const soldLine = justSoldGridLine(grid.trades);
-        const crossedBuyLevel = triggers.buy
-          .map((price, index) => ({ price, index }))
-          .filter(({ price, index }) =>
-            index < grid!.gridQuantity
-            && index !== soldLine
-            && buyReference > price
-            && marketTriggerPrice <= price
-            && !grid!.lots.some((lot) => lot.status === 'holding' && lot.buyLevelIndex === index),
-          )
-          .sort((a, b) => b.index - a.index)[0];
+        const crossedBuyLevel = pickGridBuy(grid, triggers.buy, buyReference, marketTriggerPrice);
         if (crossedBuyLevel) {
-          const startingBuyBudgetSats = BigInt(grid.investmentSats) - BigInt(grid.investmentSats) / 2n;
-          const buyBudgetPerLevelSats = startingBuyBudgetSats / BigInt(grid.gridQuantity);
-          const availableGridCashSats = BigInt(grid.cashBalanceSats);
-          const orderBudgetSats = availableGridCashSats < buyBudgetPerLevelSats ? availableGridCashSats : buyBudgetPerLevelSats;
-          const limitPriceBchScaled = gridTradeLimitBchScaled(
-            'buy',
-            toBch(crossedBuyLevel.price),
-            autoSpotGridTradeToleranceBps(grid),
-          );
-          const amountRaw = orderBudgetSats > 0n
-            ? tokenAmountForBchBudgetSats(orderBudgetSats, limitPriceBchScaled, grid.decimals)
-            : 0n;
-          if (amountRaw > 0n && maxSpendAtLimitSats(amountRaw, limitPriceBchScaled, grid.decimals) <= orderBudgetSats) {
-            action = { kind: 'buy', amountRaw, limitPriceBchScaled, lot: { id: '', buyLevelIndex: crossedBuyLevel.index, sellLevelIndex: crossedBuyLevel.index + 1, amountRaw: '', costSats: '', status: 'holding', buyTransactionIds: [] } };
+          const buy = gridBuyAction(grid, crossedBuyLevel.index, toBch(crossedBuyLevel.price));
+          if (buy) {
+            action = buy;
           } else if (grid.fromHeldTokens) {
             // No sale has funded this buy yet. The sell side keeps running.
             holdNote = 'Not enough grid BCH for this buy; waiting for a sale';
@@ -8279,86 +8115,10 @@ async function checkAutoSpotGrid(gridSnapshot: AutoSpotGrid, wallet: MainnetWall
     broadcastTransactionIds = result.transactionIds;
     gridLastBroadcastAt.set(grid.walletName, Date.now());
     grid = autoSpotGrids.value.find((candidate) => candidate.id === grid!.id) ?? grid;
-    const supplySats = BigInt(result.supplyRaw);
-    const demandRaw = BigInt(result.demandRaw);
     const transactionIds = [...grid.transactionIds, ...result.transactionIds];
-    let lots = grid.lots;
-    let cashBalanceSats = BigInt(grid.cashBalanceSats);
-    let initialBuyPending = grid.initialBuyPending;
-    let gridStatus: AutoSpotGrid['status'] = 'active';
-    let message = `${pendingAction} completed`;
-    let completedExitReason: AutoSpotGridExitReason | undefined;
-
-    if (action.kind === 'seed') {
-      if (supplySats > cashBalanceSats) throw new Error('Initial trade exceeded the grid BCH budget');
-      const seedLots = makeAutoGridLots(
-        demandRaw,
-        supplySats,
-        grid.initialSellLevelIndices,
-        result.transactionIds,
-      );
-      for (const seed of seedLots) {
-        // Parts of a split buy are added to the same lot per sell level.
-        const held = lots.find((lot) => lot.status === 'holding' && lot.buyLevelIndex === null && lot.sellLevelIndex === seed.sellLevelIndex);
-        lots = held
-          ? lots.map((lot) => lot === held ? addToGridLot(lot, seed) : lot)
-          : [...lots, seed];
-      }
-      cashBalanceSats -= supplySats;
-      initialBuyPending = result.partial && needsAnotherPart(action.amountRaw, demandRaw);
-      message = `Initial token inventory bought; ${result.transactionIds.length} transaction${result.transactionIds.length === 1 ? '' : 's'} broadcast`;
-    } else if (action.kind === 'buy') {
-      if (supplySats > cashBalanceSats || !action.lot) throw new Error('Grid buy exceeded its BCH budget');
-      const bought: AutoSpotGridLot = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        buyLevelIndex: action.lot.buyLevelIndex,
-        sellLevelIndex: action.lot.sellLevelIndex,
-        amountRaw: demandRaw.toString(),
-        costSats: supplySats.toString(),
-        status: 'holding',
-        buyTransactionIds: result.transactionIds,
-      };
-      const held = lots.find((lot) => lot.status === 'holding' && lot.buyLevelIndex === bought.buyLevelIndex);
-      lots = held ? lots.map((lot) => lot === held ? addToGridLot(lot, bought) : lot) : [...lots, bought];
-      cashBalanceSats -= supplySats;
-      message = `Grid buy filled at level ${action.lot.buyLevelIndex! + 1}`;
-    } else {
-      const proceedsSats = demandRaw;
-      cashBalanceSats += proceedsSats;
-      if (result.partial) {
-        lots = sellFromAutoSpotGridLots(lots, supplySats, proceedsSats, result.transactionIds, action.lot?.id);
-        if (action.kind === 'exit') scheduleGridExitRecheck(grid.id);
-        message = `Sold ${formatTokenAmount(supplySats, grid.decimals)} of ${formatTokenAmount(action.amountRaw, grid.decimals)} to limit price impact; the rest follows`;
-      } else if (action.kind === 'sell' && action.lot) {
-        lots = lots.map((lot) => lot.id === action.lot?.id
-          ? { ...lot, status: 'sold' as const, sellTransactionIds: result.transactionIds, proceedsSats: proceedsSats.toString() }
-          : lot);
-        message = `Grid sell filled at level ${action.lot.sellLevelIndex}`;
-      } else {
-        const holdingLots = lots.filter((lot) => lot.status === 'holding');
-        const totalHolding = holdingLots.reduce((sum, lot) => sum + BigInt(lot.amountRaw), 0n);
-        let remainingProceeds = proceedsSats;
-        lots = lots.map((lot, index) => {
-          if (lot.status !== 'holding') return lot;
-          const isLastHolding = !lots.slice(index + 1).some((nextLot) => nextLot.status === 'holding');
-          const lotProceeds = isLastHolding
-            ? remainingProceeds
-            : (proceedsSats * BigInt(lot.amountRaw)) / totalHolding;
-          remainingProceeds -= lotProceeds;
-          return {
-            ...lot,
-            status: 'sold' as const,
-            sellTransactionIds: result.transactionIds,
-            proceedsSats: lotProceeds.toString(),
-          };
-        });
-        gridStatus = 'completed';
-        completedExitReason = action.reason;
-        message = action.reason === 'manual'
-          ? 'Grid stopped; grid tokens sold to BCH within the 5% liquidation limit'
-          : `${autoSpotGridExitLabel(action.reason)} reached; grid tokens sold within the 5% liquidation limit`;
-      }
-    }
+    const { supplySats, demandRaw, lots, cashBalanceSats, initialBuyPending, gridStatus, message, completedExitReason } =
+      applyGridFill(grid, action, result, formatTokenAmount, pendingAction);
+    if (action.kind === 'exit' && result.partial) scheduleGridExitRecheck(grid.id);
     const nextGrid: AutoSpotGrid = {
       ...grid,
       status: gridStatus,
